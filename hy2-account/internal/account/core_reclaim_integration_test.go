@@ -122,4 +122,35 @@ func TestPinnedReclaimExactDeltaAccountingAndReconnectRelease(t *testing.T) {
 		t.Fatal("core restarted during reconnect test")
 	}
 	t.Logf("official core: %d reconnects beyond live cap 3, exact tx=%d rx=%d across %d destructive reads, core counters empty", cycles, wantTx, wantRx, cycles*3)
+
+	t.Run("monthly owner grant reconnect", func(t *testing.T) {
+		now := time.Now()
+		month, _ := billingTime(now)
+		must(t, s.ChangeUser("quota", "owner", "", u.Used, now))
+		if _, e := s.Authenticate(strings.Repeat("o", 32), generation, now); e != ErrDenied {
+			t.Fatal("expected exhausted owner denial")
+		}
+		r := d.Admin(ctx, AdminRequest{Action: "topup-check"}, now)
+		if !r.OK || r.Topup.MaxBytes != 0 || r.Topup.Reason != "applicable free balance unknown" {
+			t.Fatalf("unexpected check: %+v", r)
+		}
+		healthyGuard(t, cfg, now, false)
+		billing := fixtureBilling(now, 1000+654321)
+		r = d.Admin(ctx, AdminRequest{Action: "topup-grant", ExpectedMonth: month, MaxBytes: 999999, Billing: billing}, time.Now())
+		if !r.OK {
+			t.Fatal(r.Error)
+		}
+		_, addr := coreClient(t, binary, server, cfg.Certificate, strings.Repeat("o", 32), dir, 150)
+		conn := connectCore(t, addr, echo)
+		defer conn.Close()
+		must(t, frame(conn, []byte("same credential after grant")))
+		must(t, c.Collect(ctx, time.Now()))
+		after := user(t, s, "owner", time.Now())
+		if after.Used <= u.Used || after.Quota != u.Used+654321 {
+			t.Fatal("post-grant accounting mismatch")
+		}
+		if g, e := ReadGeneration(cfg.GenerationFile); e != nil || g != generation {
+			t.Fatal("grant restarted core")
+		}
+	})
 }

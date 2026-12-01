@@ -757,3 +757,14 @@ NumPy 提示只是 IAP 隧道上传性能建议，不是这次交付失败，也
 - 09:30 只读复核：healthy/core_live/authentication_allowed=true，shared_health_blocked=false，错误字段为空，采样延迟 2.4 秒；已装二进制哈希为新值；hysteria MainPID 2186770、accountd 2186634（均 NRestarts=0），Reality PID 2122539 未变；443/udp 由 hysteria 监听；两个 timer active；hy2-health 3 分钟内无报错。额度 120/30/150 GiB、guard 150/180 GiB 未改；adjustment 仍为 0。
 
 **不得重跑本次部署或复用该 attempt。** 修复在真实切月下的效果要到 2026-12-01 08:00 UTC 才能验证；部署后用户回贴原客户端可打开网页；本次维护结案。
+
+## 28. owner 临时加量（2026-12-01，本地通过，服务端已部署并恢复）
+
+- 场景：06:29 UTC 一次只读 SSH 发现 11 月 owner 余额为零、朋友剩余 30 GiB，HY2 在监听、账户和 guard 健康；不是 08:00 UTC 的切月验证。之后的开发和测试均在本地，无生产加量、服务重启或账单查询。
+- `TestMonthlyGrantCeiling`、`TestMonthlyGrantLifecycle`、`TestGrantRejectsWithoutMutation` 覆盖按字节扣减与上限、并发仅一次、数据库重开、有效额度耗尽后的拒绝及封禁队列、洛杉矶月界、过期/缺失证据、整机和账户保护、事务回滚。命令行替身验证缺文件、越权参数和缺少发放回执不报成功。
+- 离线 Go 构建、`gofmt -l .`、`go vet ./...`、`go test -count=1 ./...` 通过。显式指定本地校验固定版本核心执行 `go test -race -count=1 ./...` 通过、无跳过；新增回环测试实测：耗尽拒绝 → 同凭据加量后完成数据往返 → 核心代次不变。命令行新增用例另以 `-race` 运行通过；`tests.test_recover_hy2` 31 项通过。
+- 发布产物另按手册以 `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath` 构建；`file` 确认为静态 ELF，SHA-256 为 `c771503230058efdb7be49f59526cc66d5d121bc1801060ac413d47e276b330d`，版本输出 protocol 1/schema 2。同一静态构建设置下显式提供固定核心，`go test -trimpath -count=1 ./...` 两包通过；先前的动态测试二进制不是发布物。此记录不代表已上传或部署。
+- **12 月 1 日 08:18–08:22 UTC 窗口内生产预检/暂存，仅部分完成：** 用户确认费用和共享额度无异常并反馈切月后能连。一条既有 IAP/SSH 连接检查了服务、两个保护 timer、健康/认证、12 月账期、原二进制哈希、120/30/150 与 guard 150/180 GiB；将静态产物放在新建的 `/root/hy2-owner-topup-20261201/candidate`，远端全量 SHA-256 和版本验证通过。**未替换运行文件、未停服务、未创建恢复 attempt、未补账或发放临时额度。不要重跑暂存步骤。** 当次快照 owner 在线 1、朋友 0，不足以推导停机尾差；停机前应确保操作者可在 HY2 断开后继续审核。本次窗口截止 08:40 UTC。
+- **新窗口 09:15–09:45 UTC：新版已替换、accountd 就绪；HY2 已停，待人工审核，尚未恢复。** 用户已切备用。首次在线门禁在维护前退出；另行核验证据目录无人执行后，仅一次执行备份、prepare-stop、停核心、离线备份、同文件系统原子替换、启动 accountd 与 `hy2-recover prepare`。新旧账本一致，配置/密钥未变，Reality PID 与两保护 timer 通过；没有 arm 或启动核心。保留 `/root/hy2-owner-topup-20261201/`（含 offline-backup、net-before/after、status-held、step-awaiting-review 与 recovery/review）。**不得重跑发布、prepare 或复用历史审核。** 最终采样落在观测窗口内，网络/内存快照连续；ens4/lo RX 分别增加 1248/1830 bytes。owner 旧代次累计签发 10396、12 月用量 275569435 bytes；朋友签发和用量均为 0。按已核实固定核心、direct/TCP、内存不超 1 GiB、无 swap、原网络命名空间及接口计数连续等条件，可提出 owner 1073744902 bytes（整机 1 GiB 缓冲加窗口 RX，非实测）、朋友 0 的保守建议；此处仅为候选，review 仍为 null，不代表用户接受。
+- **09:26 UTC 已恢复。** 用户明确接受本次 owner +1073744902 bytes、朋友 +0。核对原检查点、停机证据、账本、二进制哈希、空白 review 和无既有 attempt 后，仅一次执行原目录的恢复助手；`recovery/attempt/recovered.json` 和实际 charges 已核对，`step-recovered.json` 已保存。认证/核心健康、UDP 443、新 CLI `topup check` 和双保护通过；Reality PID 不变。owner 当时剩 127499704543 bytes（118.743353 GiB）、朋友剩 32212254720 bytes。未发放任何临时额度。升级后用户从客户端回贴「已恢复」，确认本次访问恢复；这是用户实测反馈，不是对所有客户端的测试。本次部署验收结案。**不要重跑发布、恢复、arm 或上述补记。**
+- 不把本地验收当作云端计费证明。未验证有可用的实时免费余额来源；不接受可能收费的旁路。发放字节数的硬上限与采样断流、云账单的延迟区别见 `IMPLEMENTATION.md`「owner 本月临时加量」。

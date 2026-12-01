@@ -90,6 +90,7 @@ type Status struct {
 	Adjustment          int64       `json:"conservative_adjustment"`
 	Used                int64       `json:"used_bytes"`
 	VMRemaining         int64       `json:"vm_remaining_bytes"`
+	MonthlyGrant        int64       `json:"monthly_owner_grant_bytes,omitempty"`
 	QuotaPool           int64       `json:"quota_pool_bytes"`
 	Online              int         `json:"online"`
 	Guard               GuardStatus `json:"vm"`
@@ -124,7 +125,12 @@ func (s *Store) View(now time.Time) (Status, error) {
 		v.DataError = s.fatal.Error()
 	}
 	v.Meta = m
-	rows, err := s.db.Query(`SELECT a.name,a.quota,a.disabled,a.revoked,COALESCE(m.tx,0),COALESCE(m.rx,0),COALESCE(m.adjustment,0),COALESCE(m.exhausted,0),
+	grant, err := readGrant(s.db, v.Month)
+	if err != nil {
+		return v, err
+	}
+	v.MonthlyGrant = grant.bytes
+	rows, err := s.db.Query(`SELECT a.id,a.name,a.quota,a.disabled,a.revoked,COALESCE(m.tx,0),COALESCE(m.rx,0),COALESCE(m.adjustment,0),COALESCE(m.exhausted,0),
  (SELECT COALESCE(SUM(online),0) FROM sessions WHERE account_id=a.id AND generation=?),
  (SELECT COUNT(*) FROM sessions WHERE account_id=a.id AND generation=? AND kick_state='pending'),
  (SELECT COUNT(*) FROM sessions WHERE account_id=a.id AND generation=? AND kick_state='failed'),
@@ -138,10 +144,12 @@ func (s *Store) View(now time.Time) (Status, error) {
 	}
 	for rows.Next() {
 		var u UserView
-		if err := rows.Scan(&u.Name, &u.Quota, &u.Disabled, &u.Revoked, &u.Tx, &u.Rx, &u.Adjustment, &u.Exhausted, &u.Online, &u.Pending, &u.Failed, &u.Issued, &u.Offline, &u.Sessions, &u.ActiveSessions); err != nil {
+		var id string
+		if err := rows.Scan(&id, &u.Name, &u.Quota, &u.Disabled, &u.Revoked, &u.Tx, &u.Rx, &u.Adjustment, &u.Exhausted, &u.Online, &u.Pending, &u.Failed, &u.Issued, &u.Offline, &u.Sessions, &u.ActiveSessions); err != nil {
 			rows.Close()
 			return v, err
 		}
+		u.Quota += grant.forID(id)
 		u.Used = u.Tx + u.Rx + u.Adjustment
 		u.Remaining = u.Quota - u.Used
 		if u.Remaining < 0 {
@@ -189,7 +197,7 @@ func (s *Store) View(now time.Time) (Status, error) {
 	}
 	rows.Close()
 	v.Used = v.Tx + v.Rx + v.Adjustment
-	v.QuotaPool = s.cfg.QuotaPoolBytes
+	v.QuotaPool = s.cfg.QuotaPoolBytes + grant.bytes
 	rows, err = s.db.Query(`SELECT day,SUM(tx),SUM(rx) FROM days GROUP BY day ORDER BY day DESC LIMIT 14`)
 	if err != nil {
 		return v, err

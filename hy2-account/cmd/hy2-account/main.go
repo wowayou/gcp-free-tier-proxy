@@ -145,7 +145,7 @@ func run() error {
 	}
 }
 func usage() error {
-	return errors.New("usage: hy2-account serve|init|migrate-sessions|version|validate-cert|secrets-init|core-run|render-core|health|admin; hy2-admin [--config PATH] user add|list|quota|disable|enable|revoke|rotate|rename|export|retry-ban; status [--human]; system arm|activate|prepare-stop|backup")
+	return errors.New("usage: hy2-account serve|init|migrate-sessions|version|validate-cert|secrets-init|core-run|render-core|health|admin; hy2-admin [--config PATH] user add|list|quota|disable|enable|revoke|rotate|rename|export|retry-ban; status [--human]; topup check|grant; system arm|activate|prepare-stop|backup")
 }
 
 func quotaBytes(value string) (int64, error) {
@@ -204,6 +204,32 @@ func admin(cfg account.Config, args []string) error {
 	human := false
 	dir := "/root/hy2-credentials"
 	switch args[0] {
+	case "topup":
+		if len(args) < 2 || (args[1] != "check" && args[1] != "grant") {
+			return errors.New("usage: topup check [--billing-file FILE] | topup grant --max-bytes N --expected-month YYYY-MM --billing-file FILE")
+		}
+		req.Action = "topup-" + args[1]
+		flags := flag.NewFlagSet(req.Action, flag.ContinueOnError)
+		file := flags.String("billing-file", "", "private operator-reviewed estimate, not a live Google balance")
+		if args[1] == "grant" {
+			flags.Int64Var(&req.MaxBytes, "max-bytes", 0, "maximum bytes authorized this month")
+			flags.StringVar(&req.ExpectedMonth, "expected-month", "", "reviewed LA billing month")
+		}
+		if e := flags.Parse(args[2:]); e != nil {
+			return e
+		}
+		if flags.NArg() != 0 {
+			return usage()
+		}
+		if *file != "" {
+			req.Billing = &account.BillingEstimate{}
+			if e := account.ReadPrivateJSON(*file, req.Billing, 1024); e != nil {
+				return e
+			}
+		}
+		if args[1] == "grant" && (req.MaxBytes <= 0 || req.ExpectedMonth == "" || req.Billing == nil) {
+			return errors.New("positive --max-bytes, --expected-month and --billing-file required")
+		}
 	case "status":
 		if len(args) == 2 && args[1] == "--human" {
 			human = true
@@ -338,6 +364,19 @@ func admin(cfg account.Config, args []string) error {
 	}
 	if req.Action == "status" && result.Status == nil {
 		return errors.New("accountd returned no status; state unknown")
+	}
+	if req.Action == "topup-check" {
+		if result.Topup == nil {
+			return errors.New("no topup check returned")
+		}
+		return json.NewEncoder(os.Stdout).Encode(result.Topup)
+	}
+	if req.Action == "topup-grant" {
+		if result.GrantedBytes <= 0 || result.GrantedBytes > req.MaxBytes {
+			return errors.New("grant receipt invalid; check topup status before doing anything else")
+		}
+		fmt.Printf("%s: granted %d bytes to owner (no proxy restart)\n", req.ExpectedMonth, result.GrantedBytes)
+		return nil
 	}
 	if human {
 		return writeHumanStatus(os.Stdout, *result.Status)

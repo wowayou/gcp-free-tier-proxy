@@ -535,7 +535,11 @@ func (s *Store) Authenticate(password, generation string, now time.Time) (string
 		if err := tx.QueryRow(`SELECT tx+rx+adjustment FROM months WHERE account_id=? AND month=?`, id, month).Scan(&used); err != nil {
 			return err
 		}
-		if used >= quota {
+		grant, e := readGrant(tx, month)
+		if e != nil {
+			return e
+		}
+		if used >= quota+grant.forID(id) {
 			return ErrDenied
 		}
 		var per, total, minute int
@@ -608,7 +612,11 @@ func (s *Store) ChangeUser(op, name, newName string, quota int64, now time.Time)
 			if err := tx.QueryRow(`SELECT a.quota,COALESCE(m.tx+m.rx+m.adjustment,0) FROM accounts a LEFT JOIN months m ON m.account_id=a.id AND m.month=? WHERE a.id=?`, month, id).Scan(&limit, &used); err != nil {
 				return err
 			}
-			if !eFresh(m, now) || m.Hold || used >= limit {
+			grant, err := readGrant(tx, month)
+			if err != nil {
+				return err
+			}
+			if !eFresh(m, now) || m.Hold || used >= limit+grant.forID(id) {
 				return errors.New("cannot enable through accounting/global hold or exhausted quota")
 			}
 			if _, err := tx.Exec(`UPDATE accounts SET disabled=0 WHERE id=?`, id); err != nil {
@@ -619,6 +627,13 @@ func (s *Store) ChangeUser(op, name, newName string, quota int64, now time.Time)
 				return errors.New("quota outside explicit pool")
 			}
 			month, _ := billingTime(now)
+			grant, err := readGrant(tx, month)
+			if err != nil {
+				return err
+			}
+			if grant.forID(id) > 0 {
+				return errors.New("cannot change base quota during a monthly grant")
+			}
 			allocated, err := allocatedPool(tx, month, id)
 			if err != nil {
 				return err

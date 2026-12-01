@@ -8,6 +8,8 @@ import (
 )
 
 type AdminRequest struct {
+	MaxBytes      int64            `json:"max_grant_bytes,omitempty"`
+	Billing       *BillingEstimate `json:"billing_estimate,omitempty"`
 	Action        string           `json:"action"`
 	Name          string           `json:"name,omitempty"`
 	NewName       string           `json:"new_name,omitempty"`
@@ -20,10 +22,12 @@ type AdminRequest struct {
 }
 
 type AdminResult struct {
-	OK         bool    `json:"ok"`
-	Error      string  `json:"error,omitempty"`
-	Incomplete bool    `json:"incomplete,omitempty"`
-	Status     *Status `json:"status,omitempty"`
+	GrantedBytes int64       `json:"granted_bytes,omitempty"`
+	Topup        *TopupCheck `json:"topup,omitempty"`
+	OK           bool        `json:"ok"`
+	Error        string      `json:"error,omitempty"`
+	Incomplete   bool        `json:"incomplete,omitempty"`
+	Status       *Status     `json:"status,omitempty"`
 	// This field is only transmitted over the authenticated local root socket.
 	// The CLI writes it into private files; never print or log the raw response.
 	Password string `json:"password,omitempty"`
@@ -68,6 +72,25 @@ func (d *Daemon) Admin(ctx context.Context, req AdminRequest, now time.Time) Adm
 			return fail(errors.New("account database unavailable"))
 		}
 		return AdminResult{OK: true, Status: &v}
+	case "topup-check", "topup-grant":
+		v, e := d.Status(now)
+		if e != nil {
+			return fail(errors.New("account database unavailable"))
+		}
+		c := checkTopup(v, req.Billing, now)
+		if req.Action == "topup-check" {
+			return AdminResult{OK: true, Topup: &c}
+		}
+		if c.Reason != "" {
+			return fail(errors.New(c.Reason))
+		}
+		req.MaxBytes = min(req.MaxBytes, c.MaxBytes)
+		amount, e := d.Store.grantOwner(req, v.Meta.Generation, time.Now)
+		if e != nil {
+			return fail(e)
+		}
+		_ = d.publish(time.Now())
+		return AdminResult{OK: true, GrantedBytes: amount}
 	case "export":
 		if err := requireName(req.Name); err != nil {
 			return fail(err)

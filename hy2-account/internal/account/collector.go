@@ -523,7 +523,11 @@ func (s *Store) apply(gen string, snapshot Snapshot, now time.Time, maintenance 
 				return err
 			}
 		}
-		if _, err := tx.Exec(`UPDATE months SET exhausted=(tx+rx+adjustment >= (SELECT quota FROM accounts WHERE id=account_id)) WHERE month=?`, month); err != nil {
+		grant, err := readGrant(tx, month)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE months SET exhausted=(tx+rx+adjustment >= (SELECT quota FROM accounts WHERE id=account_id) + CASE WHEN account_id=? THEN ? ELSE 0 END) WHERE month=?`, grant.id, grant.bytes, month); err != nil {
 			return err
 		}
 		rows, err = tx.Query(`SELECT a.id FROM accounts a JOIN months m ON m.account_id=a.id AND m.month=? WHERE a.disabled=1 OR a.revoked=1 OR m.exhausted=1`, month)
