@@ -6,10 +6,10 @@ import (
 	"testing"
 )
 
-func TestCoreConfigKeepsBusinessUDPDisabledAndCertificateVerificationStrict(t *testing.T) {
+func TestCoreConfigEnablesBusinessUDPAndKeepsCertificateVerificationStrict(t *testing.T) {
 	cfg := Config{AuthListen: "127.0.0.1:18081", StatsURL: "http://127.0.0.1:18083", SNI: "rr.example.com", Port: 443}
 	core := CoreConfig(cfg, Secrets{StatsSecret: "independent-stats-secret"}, "0.0.0.0:443", "/cert", "/key")
-	if core["disableUDP"] != true || core["ignoreClientBandwidth"] != true || core["speedTest"] != false {
+	if core["disableUDP"] != false || core["ignoreClientBandwidth"] != true || core["speedTest"] != false {
 		t.Fatal("unsafe HY2 forwarding/bandwidth/speed-test defaults")
 	}
 	tlsConfig, ok := core["tls"].(map[string]any)

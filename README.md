@@ -2,7 +2,9 @@
 
 面向 Google Cloud 免费层 VM 的低成本代理维护包。
 
-**最新状态（2026-12-01 UTC）：** owner 本月临时加量功能已上线，HY2 服务端已恢复，用户已确认客户端访问恢复。本次没有发放临时额度。检查与发放条件见 [运维手册](IMPLEMENTATION.md)「owner 本月临时加量」，部署与验收见 [验收记录 §28](STAGE-A-ACCEPTANCE.md)。
+**最新状态（2026-12-20 11:43 UTC）：** HY2 业务 UDP 已开启，TCP 保持可用；服务端小流量 UDP/TCP 验收和只读复核通过。只改服务端 `disableUDP`，Reality、accountd、配额及整机保护未变。Skydive 公网客户端尚未实测；旧 sing-box 出站需删除 `"network": "tcp"`，见下方 Client Guidance。一次恢复及补记已完成，不重跑；证据见 [验收记录 §29](STAGE-A-ACCEPTANCE.md)。
+
+**上次状态（2026-12-01 UTC）：** owner 本月临时加量功能已上线，HY2 服务端已恢复，用户已确认客户端访问恢复。本次没有发放临时额度。检查与发放条件见 [运维手册](IMPLEMENTATION.md)「owner 本月临时加量」，部署与验收见 [验收记录 §28](STAGE-A-ACCEPTANCE.md)。
 
 **历史状态（2026-10-28 UTC）：HY2 服务端已恢复。** 会话回收修复与 schema 2 已部署，认证/统计/核心正常，Reality 与两个保护 timer 保持运行，原配置和凭据不变。owner120/朋友30/池150 GiB、整机150/180 GiB不变；用户接受本次保守补记后仅执行一次：owner新增1073811632 bytes、朋友0，owner当时剩约27.08 GiB。会话容量现在限制活跃连接，正常重连不再耗尽512条累计容量；旧JSON仍显示本代次累计签发数。**原客户端实际访问仍需一次小网页确认**，不以服务端就绪冒称已验证。重要备份/审计/attempt与成功回执已保留；本次已完成，不重跑旧phase1/phase2、部署/迁移或补账。证据见 `STAGE-A-ACCEPTANCE.md` 第25节。
 
@@ -20,7 +22,7 @@ HY2 主用的目标不是全局代理，而是把 HY2 作为个人和朋友的�
 - 官方 HY2 已切换为受限主用入口，原客户端访问已通过；`VLESS Reality Vision` 作为本人备用节点。
 - `VLESS TCP+TLS` 作为可选证书备用节点。
 - Cloudflare 只做灰云 DNS，不走小黄云、Argo、WARP、CDN 回源。
-- 客户端只把 AI 相关域名走代理，不建议全局流量压到 GCP。
+- 客户端对 AI 相关域名及明确需要的应用（如 Skydive）按需分流，不建议全局流量压到 GCP。
 - VM 内用 `gcp-egress-guard` 在约 `180 GiB/月` 时停止并 mask `sing-box` 与 `hysteria-server`，避免继续消耗出站额度。
 
 ## Current Baseline
@@ -376,9 +378,11 @@ server: 灰云域名或 VM IPv4
 port: 443
 sni: 证书域名
 insecure: false
-network: tcp            # 客户端只转发 TCP 业务；底层仍是 UDP 443
+network: 省略           # sing-box 出站默认支持 TCP 和 UDP；底层仍是 UDP 443
 up/down: 留空           # 不用 Brutal 带宽提示
 ```
+
+**2026-12-20 服务端业务 UDP 已开启。** TCP 和公网 UDP 目标端口均可转发，私网/元数据限制不变，无需开额外 GCP 防火墙端口或换凭据。旧 sing-box 客户端应删除对应 HY2 出站的 `"network": "tcp"`；线上旧导出工具仍可能带此限制，本地新导出工具与模板已默认支持两者。Skydive 需通过支持 UDP 的代理入口或虚拟网卡（TUN）按应用分流到该节点；普通 HTTP 系统代理不接管 UDP。检查已有 UDP/443 或 QUIC 拒绝规则，避免全局放开或把无关浏览器 HTTP/3 也套入 HY2。
 
 Reality 备用节点：
 

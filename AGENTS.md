@@ -18,6 +18,8 @@
 
 ## Current Architecture
 
+> **2026-12-20 11:43 UTC：业务 UDP 已开启并单次恢复，服务端验收及只读收尾通过。** 仅改 `/etc/hysteria/server.json` 的 `disableUDP: false`；CLI/accountd/Reality 未替换或重启，配额120/30/150、guard150/180不变。`/root/hy2-udp-20261220T112739Z/recovery/attempt/` 有成功回执，owner +1073744045 bytes、朋友 +0 已提交，**不得重跑本次执行器、恢复、arm 或重复补记**。线上旧 export/render-core 仍是 TCP-only，不能重新渲染覆盖现网；本地新代码已支持 TCP+UDP。实际 Skydive/公网客户端未验证，详见 `STAGE-A-ACCEPTANCE.md` §29。下次先按维护手册一次问全确认项，复用未变化的答复，不删除恢复审核边界。
+
 > **2026-12-01 09:26 UTC：owner 临时加量功能已部署，HY2 已恢复。** `/root/hy2-owner-topup-20261201/recovery/attempt/` 已有成功回执，本次 owner +1073744902 bytes、朋友 +0 的停机补记已提交；不得重跑发布、恢复、arm 或重复补记。基础池、guard、Reality 未改，临时加量未发放。服务端验收和未覆盖项见 `STAGE-A-ACCEPTANCE.md` §28。
 
 > **最近调查结案（2026-11-11）：Carrier Peering 费用只读调查结束，用户决定暂不限制或改分流。** 原账单该 SKU 12.58 GiB/$1.006009，按前十天速度条件估算整月约 $3.02，不保证低于 $5。一次 IAP/SSH、10 组被动观察完成；客户端存在 GCP 通用兜底、`ai-proxy` 未引用，但具体收费网络及客服调价/ASN 说法未证实。**未改服务端/客户端、配额120/30/150或guard150/180，未开日志/中转，不自动续跑调查或部署草案。** 末次 VM 观测为 07:34 UTC，核心/账户/Reality与双保护检查通过；不是后续实时健康保证。详细证据、私密材料位置及结案决定见 `gcp-billing/INVESTIGATION-PLAN.md` 第9–12节；原CSV只留本地。下方为最近部署及更早历史记录。
@@ -53,6 +55,7 @@ service: sing-box
 官方 Hysteria 2（固定 v2.13.0）
 port: 443/udp
 account backend: hy2-accountd
+business forwarding: TCP + UDP（目标 ACL 与配额保持）
 page: 127.0.0.1:18082（SSH 隧道，只读）
 admin: root-only /run/hy2-account/admin.sock
 ```
@@ -139,6 +142,7 @@ VM only:
 - Do not replace the existing Reality node unless the user explicitly asks.
 - Do not remove `gcp-egress-guard`.
 - Do not deploy or migrate HY2 without a separately authorized maintenance window and a verified billing/shared-allowance audit.
+- For maintenance, ask the complete authorization checklist once: target/window/channel, current billing/shared allowance, management path switched away from HY2, outage/failure fallback, and evidence-backed additive recovery charges (or a bounded conditional formula). Reuse unchanged answers; only new risks, drift or uncertain writes require another pause. Verify SDK/SSH mechanics yourself within scope before stopping HY2; do not spend the window on sequential avoidable questions. See IMPLEMENTATION.md “精简确认流程与预算告警” for the 2026-12-20 lesson. Reserve at least five minutes for closeout; never start an outage without enough recovery time.
 - Do not install the HY2 account backend while leaving `hysteria-server` outside the guard's `SERVICE_NAMES`.
 - Do not restore an unquotaed legacy HY2 entry after migration, and do not run both legacy `sing-box-hy2-user` and `hy2-admin` as competing account sources.
 - Do not use a full service restart or stop as a fallback for a single-account `/kick` failure; keep the account disabled and retry within the bounded budget.

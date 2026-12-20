@@ -1,10 +1,11 @@
 # VLESS Reality 慢速诊断与 Hysteria 2 评估门禁
 
-更新时间：2026-10-23
+更新时间：2026-12-20（保留 2026-10 历史记录）
 
 > **状态说明：** 本文保留 2026-10 的历史实测、计费门禁和 A/B 方法，不再作为部署入口。新的决策是
 > HY2 主用、官方独立服务 + 本地账户额度，见 `HYSTERIA2-ACCOUNT-PLAN.md` 和
 > `IMPLEMENTATION.md`。下方的旧 sing-box HY2 部署命令仅用于历史回滚/对照；安装账户后端后会被禁用。
+> **2026-12-20 补充：** 为 Skydive，官方服务端已开放业务 UDP；下文 `network: tcp` 是旧 A/B 隔离变量及首轮试验选择，不是当前节点必须禁 UDP 的技术限制。当前配置与验收见 `IMPLEMENTATION.md` 和 `STAGE-A-ACCEPTANCE.md` §29，仍不默认全局转发浏览器 HTTP/3。
 
 ## 当前结论
 

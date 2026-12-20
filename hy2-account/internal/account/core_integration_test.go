@@ -361,7 +361,16 @@ func TestPinnedCoreAccountIsolationQuotaAndAuthRace(t *testing.T) {
 	server := freePort(t, true)
 	config := CoreConfig(cfg, secrets, server, cfg.Certificate, key)
 	config["auth"] = map[string]any{"type": "http", "http": map[string]any{"url": auth.URL + "/auth"}}
-	config["acl"] = map[string]any{"inline": []string{"direct(all)"}} // Test-only echo exception; production ACL tested separately below.
+	echo := framedEcho(t)
+	udpEcho, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	must(t, err)
+	defer udpEcho.Close()
+	// Only the two loopback fixtures bypass the production private-address rules.
+	_, tcpPort, _ := net.SplitHostPort(echo)
+	_, udpPort, _ := net.SplitHostPort(udpEcho.LocalAddr().String())
+	config["acl"] = map[string]any{"inline": append([]string{
+		"direct(127.0.0.1,tcp/" + tcpPort + ")", "direct(127.0.0.1,udp/" + udpPort + ")",
+	}, PrivateACL()...)}
 	path := filepath.Join(dir, "server.json")
 	must(t, writeJSON(path, config, 0600))
 	core := testProcess(t, binary, "server", path)
@@ -370,7 +379,6 @@ func TestPinnedCoreAccountIsolationQuotaAndAuthRace(t *testing.T) {
 	if result := d.Admin(ctx, AdminRequest{Action: "activate"}, time.Now()); !result.OK {
 		t.Fatal(result.Error)
 	}
-	echo := framedEcho(t)
 	ownerProcess, ownerAddr := coreClient(t, binary, server, cfg.Certificate, strings.Repeat("o", 32), dir, 0)
 	owner := connectCore(t, ownerAddr, echo)
 	must(t, frame(owner, []byte("original-owner-stream")))
@@ -474,6 +482,19 @@ func TestPinnedCoreAccountIsolationQuotaAndAuthRace(t *testing.T) {
 			t.Fatal("exhausted account still forwards")
 		}
 	}
+	// A UDP-only client must hit the same accounting and kick path, without
+	// needing an additional TCP transfer to consume the kick.
+	must(t, c.Collect(ctx, time.Now()))
+	baseline := user(t, s, "friend", time.Now())
+	if r := d.Admin(ctx, AdminRequest{Action: "quota", Name: "friend", Quota: baseline.Used + 1000}, time.Now()); !r.OK {
+		t.Fatal(r.Error)
+	}
+	testUDPForwarding(t, binary, server, cfg.Certificate, dir, udpEcho, func() {
+		waitCore(t, func() bool {
+			u := user(t, s, "friend", time.Now())
+			return u.Exhausted && u.Issued > 0 && u.Tx >= baseline.Tx+200 && u.Rx >= baseline.Rx+900
+		})
+	})
 	if streamConnection(t, cfg, secrets.StatsSecret, ownerSID) != connection {
 		t.Fatal("owner QUIC connection was rebuilt")
 	}
@@ -493,7 +514,64 @@ func TestPinnedCoreAccountIsolationQuotaAndAuthRace(t *testing.T) {
 	if u.Rx <= u.Tx || u.Tx <= 0 || u.Pending != 0 || u.Disabled {
 		t.Fatal("asymmetric upload/download accounting or isolation failed")
 	}
-	t.Log("official core: 4 targeted sessions including idle/auth race; 2 quota sessions; original owner's TCP + QUIC unchanged; sampled asymmetric payload accounting")
+	t.Log("official core: 4 targeted sessions including idle/auth race; 2 TCP and 1 UDP quota sessions; UDP loopback ACL; original owner's TCP + QUIC unchanged; sampled asymmetric payload accounting")
+}
+
+func testUDPForwarding(t *testing.T, binary, server, cert, dir string, echo net.PacketConn, waitKick func()) {
+	t.Helper()
+	blocked, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	must(t, err)
+	defer blocked.Close()
+	allowedAddr, blockedAddr := freePort(t, true), freePort(t, true)
+	path := filepath.Join(dir, "udp-client.json")
+	must(t, writeJSON(path, map[string]any{
+		"server": server, "auth": strings.Repeat("f", 32),
+		"tls": map[string]any{"sni": "rr.example.com", "ca": cert},
+		"udpForwarding": []map[string]string{
+			{"listen": allowedAddr, "remote": echo.LocalAddr().String()},
+			{"listen": blockedAddr, "remote": blocked.LocalAddr().String()},
+		},
+	}, 0600))
+	client := testProcess(t, binary, "client", path)
+	defer client.stop()
+	src, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	must(t, err)
+	defer src.Close()
+	send := func(dst string) {
+		addr, err := net.ResolveUDPAddr("udp4", dst)
+		must(t, err)
+		_, err = src.WriteTo(bytes.Repeat([]byte{'u'}, 200), addr)
+		must(t, err)
+	}
+	buf := make([]byte, 1024)
+	var peer net.Addr
+	waitCore(t, func() bool {
+		send(allowedAddr)
+		must(t, echo.SetReadDeadline(time.Now().Add(200*time.Millisecond)))
+		n, addr, err := echo.ReadFrom(buf)
+		peer = addr
+		return err == nil && n == 200
+	})
+	assertSilent := func(dst string, target net.PacketConn) {
+		for range 3 {
+			send(dst)
+			must(t, target.SetReadDeadline(time.Now().Add(150*time.Millisecond)))
+			if _, _, err := target.ReadFrom(buf); !errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Fatalf("expected UDP target to stay silent, got %v", err)
+			}
+		}
+	}
+	assertSilent(blockedAddr, blocked)
+	_, err = echo.WriteTo(bytes.Repeat([]byte{'r'}, 900), peer)
+	must(t, err)
+	must(t, src.SetReadDeadline(time.Now().Add(2*time.Second)))
+	n, _, err := src.ReadFrom(buf)
+	must(t, err)
+	if n != 900 || buf[0] != 'r' {
+		t.Fatal("UDP response mismatch")
+	}
+	waitKick()
+	assertSilent(allowedAddr, echo)
 }
 
 // Tiny deterministic UDP DNS fixture; only answers this test's questions and

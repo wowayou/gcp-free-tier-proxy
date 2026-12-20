@@ -768,3 +768,29 @@ NumPy 提示只是 IAP 隧道上传性能建议，不是这次交付失败，也
 - **新窗口 09:15–09:45 UTC：新版已替换、accountd 就绪；HY2 已停，待人工审核，尚未恢复。** 用户已切备用。首次在线门禁在维护前退出；另行核验证据目录无人执行后，仅一次执行备份、prepare-stop、停核心、离线备份、同文件系统原子替换、启动 accountd 与 `hy2-recover prepare`。新旧账本一致，配置/密钥未变，Reality PID 与两保护 timer 通过；没有 arm 或启动核心。保留 `/root/hy2-owner-topup-20261201/`（含 offline-backup、net-before/after、status-held、step-awaiting-review 与 recovery/review）。**不得重跑发布、prepare 或复用历史审核。** 最终采样落在观测窗口内，网络/内存快照连续；ens4/lo RX 分别增加 1248/1830 bytes。owner 旧代次累计签发 10396、12 月用量 275569435 bytes；朋友签发和用量均为 0。按已核实固定核心、direct/TCP、内存不超 1 GiB、无 swap、原网络命名空间及接口计数连续等条件，可提出 owner 1073744902 bytes（整机 1 GiB 缓冲加窗口 RX，非实测）、朋友 0 的保守建议；此处仅为候选，review 仍为 null，不代表用户接受。
 - **09:26 UTC 已恢复。** 用户明确接受本次 owner +1073744902 bytes、朋友 +0。核对原检查点、停机证据、账本、二进制哈希、空白 review 和无既有 attempt 后，仅一次执行原目录的恢复助手；`recovery/attempt/recovered.json` 和实际 charges 已核对，`step-recovered.json` 已保存。认证/核心健康、UDP 443、新 CLI `topup check` 和双保护通过；Reality PID 不变。owner 当时剩 127499704543 bytes（118.743353 GiB）、朋友剩 32212254720 bytes。未发放任何临时额度。升级后用户从客户端回贴「已恢复」，确认本次访问恢复；这是用户实测反馈，不是对所有客户端的测试。本次部署验收结案。**不要重跑发布、恢复、arm 或上述补记。**
 - 不把本地验收当作云端计费证明。未验证有可用的实时免费余额来源；不接受可能收费的旁路。发放字节数的硬上限与采样断流、云账单的延迟区别见 `IMPLEMENTATION.md`「owner 本月临时加量」。
+
+## 29. 为 Skydive 开放业务 UDP（2026-12-20，服务端已完成）
+
+### 授权与本地验证
+
+- 用户要求在不影响现有架构的情况下开放 Skydive 所需 UDP，授权连接、费用核验、备份、受控恢复和验收，随后确认本月费用及共享额度正常、管理代理已切 Reality。最后明确接受条件性补记和新窗口 **11:27:39–11:57:39 UTC**；未把一般部署授权当作未知补记的许可。
+- 本地 `CoreConfig` 改为 `disableUDP: false`，账户导出和 sing-box 模板省略 `network`，默认支持 TCP+UDP。原账户/guard/证书/ACL 测试不放宽；真实核心测试仅允许指定 TCP/UDP 回环测试端口，其余沿用生产 ACL。新增 UDP 双向计量、环回拒绝、超额后停止转发检查，另一账户原 TCP+QUIC 连接保持。
+- 复用已校验官方 v2.13.0 amd64 核心（SHA-256 `907ba8c9…6691`），本地 `GOPROXY=off GOTOOLCHAIN=local`、`gofmt -l .` 无输出、`go vet ./...`、完整 `HY2_BIN=<固定核心> go test -race -count=1 -timeout=8m ./...` 两包 PASS，包含三个真实核心测试；收尾另以 `-race -count=3` 重复目标账户隔离/UDP 测试，3/3 PASS。无下载或生产测试靶点。
+- 一次性执行器的本地临时文件检查通过：补记上限、swap/物理内存变化、启动/网络命名空间/接口变化、计数回退拒绝；配置原子替换、权限保留、漂移/重放拒绝和私密回执独占创建通过。该执行器不是常驻服务或定时任务。
+
+### 实际生产变更与证据
+
+- 既有 Windows SDK 的 IAP 传输库与原 PuTTY 私钥，严格校验原缓存 Ed25519 主机密钥；仅回环接入、禁止自动重连，连接均有截止。未修改 SDK、云端 SSH、防火墙或资源。只读 API 核对目标为运行中的 e2-micro、Standard Tier、账单已启用及同账单两个项目；**12 月实际费用和历史共享额度正常来自用户确认，不是预算接口或本地旧 CSV 的证明。**
+- 生产只将 `/etc/hysteria/server.json` 的 `disableUDP` 从 `true` 改为 `false`，结构比较确认仅此字段变化；没有替换 CLI/accountd/core，没有重启 accountd，没有迁移/初始化账本、换密、修改 Reality、配额或 guard。现网旧 CLI 的 export/render-core 仍含 TCP-only 默认，不能重新渲染覆盖本次配置；本地新代码另待将来配套更新。
+- 私密目录 `/root/hy2-udp-20261220T112739Z/` 保存原配置、只读 SQLite 快照、受保护文件哈希、初始/停机/恢复状态、内存/网络证据、写前意图、原 null 审核及结果。SQLite 快照仅留作审计，不自动恢复旧库或见证。一次性执行器源文件另存仓库外 `gcp-free-tier-proxy-releases/hy2-udp-20261220T112739Z/`，SHA-256 `369cc921…ef4f6`；不作为待执行入口。
+- 最终采样确认在观测窗口内；旧核心已停、443/udp 空闲，Reality/accountd 和两个保护 timer 保留。停机前后 MemTotal **1017069568 bytes**、SwapTotal **0**，同一启动/网络命名空间、ens4/lo ifindex 与计数连续；原固定 direct/TCP 数据路径无自定义请求 hook/outbound。ens4 RX 增加 **354 bytes**、lo RX 增加 **1867 bytes**，合计 **2221 bytes**，低于已授权 1 MiB 窗口上限。
+- 已审核且提交：**owner +1073744045 bytes（1 GiB + 2221）**，朋友 **+0**。前者是用户接受的有条件内存缓冲包络，不是实测漏账、默认重启扣款或新增 GCP 传输量；后者依据朋友整个旧代次累计签发/活跃会话/用量均为零。观测连续性不能证明不存在未记录的特权计数重置，不扩大为未来停机的保证。
+- 原 `hy2-recover` 与仓库 SHA-256 一致（`5bdc39c1…973f`），协议1/schema2 配套。只执行一次 prepare 和一次 execute，`recovery/attempt/charges.json`、`arm-returned-ok.json`、`recovered.json` 与 `recovery-verified.json`/`completed.json` 保留；当前窗口数据库审计 `system.arm` **1 条**，本次 adjustment 增量独立核对一致。**严禁重跑本次执行器、恢复、arm 或重复补记，严禁删除/复用 attempt。**
+- **11:39:55 UTC 服务端完成。** 停机意图至成功恢复回执为 **7.532 秒**，不是客户端实测中断时间。认证/健康/核心为 true，review/hold 和错误为空；Reality PID **666993**、accountd PID **2226150** 未变，HY2 新 MainPID **729484**、NRestarts=0，两个 timer active，配额 **120/30/150 GiB**、guard **150/180 GiB** 未变。owner 当时剩 **5733507244 bytes（约5.34 GiB）**，整机约133.96 GiB；不是后续实时余额或健康保证。
+- 在 VM 启动一次短生命周期官方客户端，用已有 owner 凭据和严格证书校验，经 HY2 对公网发 **1 次 UDP DNS 查询**、**1 次 TCP HTTP HEAD 请求**，两者 PASS；计划硬上限分别2/1，不测速、不增加账户。该客户端与临时明文凭据/配置已移除。公网客户端、Skydive 分流、TUN/UDP 接管及实际应用交互**尚未验证**。
+- **11:43 UTC 独立只读复核 PASS。** 实际读取配置、哈希、状态、完整账户 adjustment、attempt、完成回执及审计，确认上述变更和单次补记、保护/原 PID、UDP 443 监听与临时凭据清理；没有执行 `health run` 或 guard `--status`。第一次收尾脚本误读不存在的 `stopped-status.json` 而退出，改为读取实际 `stopped-status.stdout` 后通过；该读文件错误没有触发重跑部署/恢复或停止已成功恢复的 HY2。
+
+### 沟通教训与结案边界
+
+- 首轮拆开询问维护授权、费用和备用通道，且授权前未验证 SDK 代理及 SSH 身份适配，浪费窗口并增加打断。已在 `IMPLEMENTATION.md`「精简确认流程与预算告警」及 `AGENTS.md` 写入：**先一次问全，复用未变化的回答，自行处理技术预检；新风险/漂移/未知写入结果才暂停**。补记可以集中请求有证据、条件和上限的公式授权，不能为了少问而猜零、复制旧补记或删审核。
+- 服务端维护结案，不新增付费资源或提高额度。UDP 开放可能增加后续实际流量，费用不保证为零；旧客户端须去掉 HY2 出站 TCP-only 限制，并让 Skydive 的 UDP 按需进入代理，不能因本次节点支持 UDP 而改为全局代理。

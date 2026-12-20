@@ -617,7 +617,7 @@ func TestPoolDuplicatesAndPrivateExport(t *testing.T) {
 	b, err := os.ReadFile(paths[0])
 	must(t, err)
 	must(t, json.Unmarshal(b, &outbound))
-	if outbound["network"] != "tcp" || outbound["tls"].(map[string]any)["insecure"] != false {
+	if _, restricted := outbound["network"]; restricted || outbound["tls"].(map[string]any)["insecure"] != false {
 		t.Fatal("unsafe client export")
 	}
 	// Store contains keyed digests and authenticated encryption, not plaintext.

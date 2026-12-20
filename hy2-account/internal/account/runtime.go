@@ -71,7 +71,7 @@ func ExportFiles(cfg Config, name, password, dir string) ([]string, error) {
 	if err != nil || !st.IsDir() || st.Mode().Perm()&0077 != 0 {
 		return nil, errors.New("export directory must be private (0700), not a symlink")
 	}
-	client := map[string]any{"type": "hysteria2", "tag": "hy2-" + name, "server": cfg.Server, "server_port": cfg.Port, "password": password, "network": "tcp", "tls": map[string]any{"enabled": true, "server_name": cfg.SNI, "insecure": false}}
+	client := map[string]any{"type": "hysteria2", "tag": "hy2-" + name, "server": cfg.Server, "server_port": cfg.Port, "password": password, "tls": map[string]any{"enabled": true, "server_name": cfg.SNI, "insecure": false}}
 	b, err := json.MarshalIndent(client, "", "  ")
 	if err != nil {
 		return nil, err
@@ -89,13 +89,13 @@ func ExportFiles(cfg Config, name, password, dir string) ([]string, error) {
 }
 
 // CoreConfig contains no shared user credential. Its only auth backend is the
-// controller; UDP business forwarding is disabled independently of QUIC UDP.
+// controller; both TCP and UDP forwarding use the same destination ACL.
 func CoreConfig(cfg Config, secrets Secrets, listen, cert, key string) map[string]any {
 	return map[string]any{
 		"listen": listen, "tls": map[string]any{"cert": cert, "key": key, "sniGuard": "strict"},
 		"auth":         map[string]any{"type": "http", "http": map[string]any{"url": "http://" + cfg.AuthListen + "/auth", "insecure": false}},
 		"trafficStats": map[string]any{"listen": strings.TrimPrefix(cfg.StatsURL, "http://"), "secret": secrets.StatsSecret},
-		"disableUDP":   true, "ignoreClientBandwidth": true, "speedTest": false,
+		"disableUDP":   false, "ignoreClientBandwidth": true, "speedTest": false,
 		"congestion": map[string]any{"type": "bbr", "bbrProfile": "standard"},
 		// Explicit system resolver: ACL IP rules must also see addresses for
 		// domain targets, not only literal IPs. No GeoIP/GeoSite downloads.
