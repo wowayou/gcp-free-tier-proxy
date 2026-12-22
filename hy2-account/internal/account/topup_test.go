@@ -132,7 +132,7 @@ func TestGrantRejectsWithoutMutation(t *testing.T) {
 	healthyGuard(t, cfg, now, true)
 	deny(req)
 	healthyGuard(t, cfg, now, false)
-	g, e := ReadGuard(cfg.GuardStatusFile, now)
+	g, e := cfg.ReadGuard(now)
 	must(t, e)
 	g.Used = g.Limit - 1
 	must(t, writeJSON(cfg.GuardStatusFile, g, 0644))

@@ -759,7 +759,7 @@ func (s *Store) Arm(charges map[string]int64, reason string, accept bool, now ti
 		month, _ := billingTime(now)
 		for _, u := range users {
 			n, ok := charges[u.name]
-			if !ok || n < 0 || n > 180*GiB {
+			if !ok || n < 0 || n > MaxRecoveryAdjustment {
 				return errors.New("invalid/missing conservative charge")
 			}
 			var current int64

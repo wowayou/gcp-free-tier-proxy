@@ -115,7 +115,7 @@ func (d *Daemon) Admin(ctx context.Context, req AdminRequest, now time.Time) Adm
 		if _, e := d.Collector.Generation(); e == nil {
 			return fail(errors.New("stop HY2 before approving a new core baseline"))
 		}
-		if _, e := ReadGuard(d.Config.GuardStatusFile, now); e != nil {
+		if _, e := d.Config.ReadGuard(now); e != nil {
 			return fail(e)
 		}
 		err = d.Store.Arm(req.Charges, req.Reason, req.AcceptGap, now)
@@ -123,7 +123,7 @@ func (d *Daemon) Admin(ctx context.Context, req AdminRequest, now time.Time) Adm
 		if sharedBlocked(d.Config.HealthBlockedFile) {
 			return fail(errors.New("shared-health block requires explicit root system arm"))
 		}
-		if _, e := ReadGuard(d.Config.GuardStatusFile, now); e != nil {
+		if _, e := d.Config.ReadGuard(now); e != nil {
 			return fail(e)
 		}
 		gen, e := d.Collector.Generation()
@@ -155,7 +155,7 @@ func (d *Daemon) Admin(ctx context.Context, req AdminRequest, now time.Time) Adm
 			if sharedBlocked(d.Config.HealthBlockedFile) {
 				return fail(errors.New("cannot enable through shared-health block"))
 			}
-			if _, e := ReadGuard(d.Config.GuardStatusFile, now); e != nil {
+			if _, e := d.Config.ReadGuard(now); e != nil {
 				return fail(e)
 			}
 		}

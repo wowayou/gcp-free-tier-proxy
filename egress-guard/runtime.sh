@@ -12,7 +12,8 @@ MODE="${1:-run}"
 REQUESTED_SERVICE="${2:-}"
 NO_START=false
 
-LIMIT_GIB=180 WARN_GIB=150 SERVICE_NAME=sing-box SERVICE_NAMES=""
+readonly LEGACY_LIMIT_GIB=180 LEGACY_WARN_GIB=150
+LIMIT_GIB=$LEGACY_LIMIT_GIB WARN_GIB=$LEGACY_WARN_GIB SERVICE_NAME=sing-box SERVICE_NAMES="" POLICY_FILE=""
 INTERFACE=auto BILLING_TIMEZONE=America/Los_Angeles
 MASK_ON_LIMIT=true START_NEXT_MONTH=false
 
@@ -31,13 +32,21 @@ load_config() {
     [[ -z "${seen[$key]:-}" ]] || return 1
     seen[$key]=1
     case "$key" in
-      LIMIT_GIB|WARN_GIB|SERVICE_NAME|SERVICE_NAMES|INTERFACE|BILLING_TIMEZONE|MASK_ON_LIMIT|START_NEXT_MONTH)
+      POLICY_FILE|LIMIT_GIB|WARN_GIB|SERVICE_NAME|SERVICE_NAMES|INTERFACE|BILLING_TIMEZONE|MASK_ON_LIMIT|START_NEXT_MONTH)
         value="${value#\"}"; value="${value%\"}"
         printf -v "$key" '%s' "$value"
         ;;
       *) return 1 ;;
     esac
   done <"$CONFIG_FILE"
+  # Legacy inline values cannot expand the budget. A managed configuration
+  # must match an independently published, non-executable approval exactly.
+  if [[ -n "${seen[POLICY_FILE]:-}" ]]; then
+    [[ -n "${seen[WARN_GIB]:-}" && -n "${seen[LIMIT_GIB]:-}" && "$POLICY_FILE" == "$CONFIG_FILE.policy" && -f "$POLICY_FILE" && ! -L "$POLICY_FILE" ]] || return 1
+    [[ "$(stat -c '%u:%a' "$POLICY_FILE")" == "$EUID:644" ]] || return 1
+    [[ "$WARN_GIB" =~ ^(0|[1-9][0-9]{0,5})$ && "$LIMIT_GIB" =~ ^[1-9][0-9]{0,5}$ ]] || return 1
+    printf 'WARN_GIB=%s\nLIMIT_GIB=%s\n' "$WARN_GIB" "$LIMIT_GIB" | cmp -s - "$POLICY_FILE" || return 1
+  fi
 }
 
 services=(sing-box hysteria-server)
@@ -59,6 +68,11 @@ normalize_services() {
 load_config || { log_msg 'Invalid/missing guard configuration.'; config_bad=true; }
 config_bad="${config_bad:-false}"
 if [[ "$config_bad" == true ]] || ! normalize_services; then services=(sing-box hysteria-server); config_bad=true; fi
+if [[ -n "$POLICY_FILE" ]]; then
+  for required in sing-box hysteria-server hy2-subscription; do
+    [[ " ${services[*]} " == *" $required "* ]] || config_bad=true
+  done
+fi
 
 usage() { echo 'Usage: gcp-egress-guard [--resume [--no-start] | --permit SERVICE | --status]' >&2; exit 2; }
 case "$MODE" in
@@ -165,13 +179,14 @@ fail_closed() {
 
 invalid_config() {
   services=(sing-box hysteria-server)
-  LIMIT_GIB=180 WARN_GIB=150
+  if [[ -n "$POLICY_FILE" || " $SERVICE_NAMES " == *' hy2-subscription '* || -e "$CONFIG_FILE.policy" || -e /etc/systemd/system/hy2-subscription.service ]]; then services+=(hy2-subscription); fi
+  LIMIT_GIB=$LEGACY_LIMIT_GIB WARN_GIB=$LEGACY_WARN_GIB
   fail_closed "$1"
 }
 
 if [[ "$config_bad" == true ]] ||
    ! [[ "$LIMIT_GIB" =~ ^[0-9]{1,6}$ && "$WARN_GIB" =~ ^[0-9]{1,6}$ ]] ||
-   ((10#$LIMIT_GIB < 1 || 10#$LIMIT_GIB > 180 || 10#$WARN_GIB >= 10#$LIMIT_GIB)) ||
+   ((10#$LIMIT_GIB < 1 || (10#$LIMIT_GIB > LEGACY_LIMIT_GIB && ${#POLICY_FILE} == 0) || 10#$WARN_GIB >= 10#$LIMIT_GIB)) ||
    [[ "$MASK_ON_LIMIT" != true ]] ||
    [[ "$START_NEXT_MONTH" != true && "$START_NEXT_MONTH" != false ]]; then
   invalid_config 'Invalid guard configuration; protection cannot be disabled.'

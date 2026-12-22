@@ -48,6 +48,21 @@ func TestApprovedOwner120Friend30Pool150KeepsUsageAndAllocationChecks(t *testing
 	if user(t, s2, "owner", now).Quota != 120*GiB {
 		t.Fatal("rejected over-allocation mutated approved quota")
 	}
+	must(t, s2.Close())
+	cfg.QuotaPoolBytes = 180 * GiB
+	must(t, cfg.Validate())
+	s3, err := OpenStore(cfg, secrets, false, now)
+	must(t, err)
+	defer s3.Close()
+	must(t, s3.ChangeUser("quota", "owner", "", 150*GiB, now))
+	updated := user(t, s3, "owner", now)
+	other := user(t, s3, "friend", now)
+	if updated.Remaining != owner.Remaining+30*GiB || updated.Used != owner.Used || updated.Adjustment != owner.Adjustment || other.Quota != friend.Quota || other.Used != friend.Used {
+		t.Fatal("180 GiB pool update changed historical usage or friend allocation")
+	}
+	if s3.ChangeUser("quota", "owner", "", 150*GiB+1, now) == nil {
+		t.Fatal("180 GiB pool accepted an extra byte")
+	}
 }
 
 func TestRaisedPoolCannotBypassGuardOrSharedHealth(t *testing.T) {

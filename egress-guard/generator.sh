@@ -6,7 +6,8 @@ out="${2:?systemd generator early-output directory required}"
 config="${GUARD_CONFIG_FILE:-/etc/default/gcp-egress-guard}"
 state_dir="${GUARD_STATE_DIR:-/var/lib/gcp-egress-guard}"
 SERVICE_NAMES="" SERVICE_NAME=sing-box
-LIMIT_GIB=180 WARN_GIB=150 MASK_ON_LIMIT=true START_NEXT_MONTH=false
+readonly LEGACY_LIMIT_GIB=180
+LIMIT_GIB=$LEGACY_LIMIT_GIB WARN_GIB=150 POLICY_FILE="" MASK_ON_LIMIT=true START_NEXT_MONTH=false
 valid=true
 declare -A seen=()
 if [[ -r "$config" ]]; then
@@ -16,7 +17,7 @@ if [[ -r "$config" ]]; then
     seen[$key]=1
     value="${value#\"}"; value="${value%\"}"
     case "$key" in
-      SERVICE_NAMES|SERVICE_NAME|LIMIT_GIB|WARN_GIB|MASK_ON_LIMIT|START_NEXT_MONTH) printf -v "$key" '%s' "$value" ;;
+      POLICY_FILE|SERVICE_NAMES|SERVICE_NAME|LIMIT_GIB|WARN_GIB|MASK_ON_LIMIT|START_NEXT_MONTH) printf -v "$key" '%s' "$value" ;;
       INTERFACE|BILLING_TIMEZONE) ;;
       *) valid=false ;;
     esac
@@ -24,8 +25,15 @@ if [[ -r "$config" ]]; then
 else
   valid=false
 fi
+# Same independent approval gate as the runtime, including early boot.
+if [[ -n "${seen[POLICY_FILE]:-}" ]]; then
+  if [[ -z "${seen[WARN_GIB]:-}" || -z "${seen[LIMIT_GIB]:-}" || "$POLICY_FILE" != "$config.policy" || ! -f "$POLICY_FILE" || -L "$POLICY_FILE" ]] ||
+     [[ "$(stat -c '%u:%a' "$POLICY_FILE")" != "$EUID:644" ]] ||
+     ! [[ "$WARN_GIB" =~ ^(0|[1-9][0-9]{0,5})$ && "$LIMIT_GIB" =~ ^[1-9][0-9]{0,5}$ ]] ||
+     ! printf 'WARN_GIB=%s\nLIMIT_GIB=%s\n' "$WARN_GIB" "$LIMIT_GIB" | cmp -s - "$POLICY_FILE"; then valid=false; fi
+fi
 if ! [[ "$LIMIT_GIB" =~ ^[0-9]{1,6}$ && "$WARN_GIB" =~ ^[0-9]{1,6}$ ]] ||
-   ((10#$LIMIT_GIB<1 || 10#$LIMIT_GIB>180 || 10#$WARN_GIB>=10#$LIMIT_GIB)) ||
+   ((10#$LIMIT_GIB<1 || (10#$LIMIT_GIB>LEGACY_LIMIT_GIB && ${#POLICY_FILE}==0) || 10#$WARN_GIB>=10#$LIMIT_GIB)) ||
    [[ "$MASK_ON_LIMIT" != true ]]; then valid=false; fi
 read -r -a names <<<"${SERVICE_NAMES:-$SERVICE_NAME}"
 ((${#names[@]}>0 && ${#names[@]}<=8)) || valid=false
@@ -36,7 +44,15 @@ for i in "${!names[@]}"; do
   [[ "$name" != gcp-egress-guard* && "$name" != hy2-account* && "$name" != hy2-health* ]] || valid=false
   [[ "$name" != hysteria-server || "$START_NEXT_MONTH" == false ]] || valid=false
 done
-if [[ "$valid" != true ]]; then names=(sing-box hysteria-server); fi
+if [[ -n "$POLICY_FILE" ]]; then
+  for required in sing-box hysteria-server hy2-subscription; do
+    [[ " ${names[*]} " == *" $required "* ]] || valid=false
+  done
+fi
+if [[ "$valid" != true ]]; then
+  names=(sing-box hysteria-server)
+  if [[ -n "$POLICY_FILE" || " $SERVICE_NAMES " == *' hy2-subscription '* || -e "$config.policy" || -e /etc/systemd/system/hy2-subscription.service ]]; then names+=(hy2-subscription); fi
+fi
 
 # Validate the legacy/current state before trusting its one permit flag.
 state_valid=true

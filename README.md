@@ -2,7 +2,9 @@
 
 面向 Google Cloud 免费层 VM 的低成本代理维护包。
 
-**最新状态（2026-12-20 11:43 UTC）：** HY2 业务 UDP 已开启，TCP 保持可用；服务端小流量 UDP/TCP 验收和只读复核通过。只改服务端 `disableUDP`，Reality、accountd、配额及整机保护未变。Skydive 公网客户端尚未实测；旧 sing-box 出站需删除 `"network": "tcp"`，见下方 Client Guidance。一次恢复及补记已完成，不重跑；证据见 [验收记录 §29](STAGE-A-ACCEPTANCE.md)。
+**最新状态（2026-12-22 05:17 UTC）：** 月额度本人 150、朋友 30、池 180 GiB，整机警戒 180、停线 195 GiB 已上线。两个原订阅链接均通过公网验证，刷新即可。已单次恢复，禁止重跑；见 [验收记录 §31](STAGE-A-ACCEPTANCE.md)。
+
+**此前状态（2026-12-20 11:43 UTC）：** HY2 业务 UDP 已开启，TCP 保持可用；服务端小流量 UDP/TCP 验收和只读复核通过。只改服务端 `disableUDP`，Reality、accountd、配额及整机保护未变。Skydive 公网客户端尚未实测；旧 sing-box 出站需删除 `"network": "tcp"`，见下方 Client Guidance。一次恢复及补记已完成，不重跑；证据见 [验收记录 §29](STAGE-A-ACCEPTANCE.md)。
 
 **上次状态（2026-12-01 UTC）：** owner 本月临时加量功能已上线，HY2 服务端已恢复，用户已确认客户端访问恢复。本次没有发放临时额度。检查与发放条件见 [运维手册](IMPLEMENTATION.md)「owner 本月临时加量」，部署与验收见 [验收记录 §28](STAGE-A-ACCEPTANCE.md)。
 
@@ -23,7 +25,7 @@ HY2 主用的目标不是全局代理，而是把 HY2 作为个人和朋友的�
 - `VLESS TCP+TLS` 作为可选证书备用节点。
 - Cloudflare 只做灰云 DNS，不走小黄云、Argo、WARP、CDN 回源。
 - 客户端对 AI 相关域名及明确需要的应用（如 Skydive）按需分流，不建议全局流量压到 GCP。
-- VM 内用 `gcp-egress-guard` 在约 `180 GiB/月` 时停止并 mask `sing-box` 与 `hysteria-server`，避免继续消耗出站额度。
+- VM 内用 `gcp-egress-guard` 在约 `195 GiB/月` 时停止并 mask `sing-box`、`hysteria-server` 与 `hy2-subscription`，避免继续消耗出站额度。
 
 ## Current Baseline
 
@@ -40,9 +42,9 @@ HY2 主用的目标不是全局代理，而是把 HY2 作为个人和朋友的�
 | TLS port | 优先 `443/tcp`，冲突时 `8443/tcp` |
 | 证书目录 | `/root/ygkkkca` |
 | HY2 发布证书 | `/etc/hysteria/certs/current/`（由 root-only 同步钩子发布） |
-| 熔断阈值 | `180 GiB/月`；覆盖 `sing-box` 与 `hysteria-server` |
+| 熔断阈值 | 警戒 180、停线 195 GiB/月；覆盖两项代理和订阅 |
 | 账户控制 | `hy2-accountd` + SQLite + root-only `hy2-admin` + SSH 隧道只读页 |
-| 已批准月额度 | owner `120 GiB`、朋友 `30 GiB`、账户池 `150 GiB`；已用量/补账保留 |
+| 已批准月额度 | owner `150 GiB`、朋友 `30 GiB`、账户池 `180 GiB`；已用量/补账保留 |
 
 ## Read First
 
@@ -74,7 +76,7 @@ HY2 主用的目标不是全局代理，而是把 HY2 作为个人和朋友的�
 | `install-hy2-account.sh` | VM | 准备官方 HY2、账户控制、SQLite 与 systemd；就绪阶段限时确认管理接口可读且认证关闭，不迁移、不启动公网 HY2 |
 | `recover-hy2.py` | VM | 手动恢复助手 `hy2-recover`；逐账户人工核账、持久单次回执、有界等待；须匹配新版账户程序；现有 VM 已配套更新并报告恢复成功；禁止因外层收尾报错重放补账 |
 | `sync-hysteria-cert.sh` | VM | root-only 证书校验与原子发布；由 ACME 续签钩子调用 |
-| `hy2-account/` | 本地构建、VM 运行 | Go 账户控制程序、只读页面、systemd 模板、sing-box HY2 移除工具和回归测试 |
+| `hy2-account/` | 本地构建、VM 运行 | Go 账户控制程序、只读页面、systemd 模板、独立只读订阅服务、sing-box HY2 移除工具和回归测试 |
 | `tests/` | 本地 | egress guard 回归测试与固定核心可行性脚本 |
 | `collect-performance-baseline.sh` | VM | 只读采集慢速诊断所需的主机、进程和网络基线 |
 | `issue-acme-cloudflare-token.sh` | VM | 使用 Cloudflare API Token 申请/安装证书，并在已安装 HY2 时调用证书同步钩子 |
@@ -123,7 +125,8 @@ TLS_PORT=443 bash gcp-free-tier-proxy/open-vless-tls-port.sh
 Gross cost、Credits 与 Net cost：
 
 ```bash
-bash gcp-free-tier-proxy/audit-cost-and-usage.sh
+# 使用与现场一致的已批准策略。
+GUARD_POLICY_FILE=gcp-free-tier-proxy/egress-guard/approved.policy bash gcp-free-tier-proxy/audit-cost-and-usage.sh
 bash gcp-free-tier-proxy/audit-leftovers.sh
 ```
 
@@ -205,8 +208,8 @@ CGO_ENABLED=0 go build -trimpath -o /tmp/hy2-account.bin ./cmd/hy2-account
 
 ## 查看客户端分享链接
 
-当前项目不运行订阅面板，也不额外暴露 HTTP 订阅服务。推荐在 VM 上只读导出
-`vless://` 分享链接，然后导入 v2rayN / sing-box 客户端。
+公网 HTTPS 订阅只提供 HY2 节点，不含备用凭据。VLESS 备用节点继续在 VM 上只读导出
+`vless://` 分享链接，再导入 v2rayN / sing-box 客户端。
 
 Reality 服务端配置通常只保存 private key，不保存客户端需要的 public key。查看 Reality
 分享链接时，把初次部署输出里的 Reality public key 通过环境变量传入：
@@ -229,6 +232,30 @@ sudo TLS_ADDRESS="rr.example.com" bash /tmp/export-vless-links.sh
 - base64 后的本地订阅内容。
 
 这些内容包含 UUID 等客户端凭据，只在自己的终端里查看，不要贴进聊天、Issue 或提交记录。
+
+### HY2 节点订阅 URL（已上线）
+
+`hy2-account/cmd/hy2-subscription` 是独立、只读的轻量工具，复用现有用量 API，
+不修改 accountd、数据库、配额、Reality 或代理核心，也不自动安装或开放防火墙。
+2026-12-21 两个账户的独立 HTTPS 订阅均已通过公网验证。打开本人私密交付文件，复制
+`Universal Base64 node list:` 后的完整 URL 到客户端的订阅管理，保存并刷新。朋友只收自己的文件。
+不要向第三方转换网站提交链接。现网 guard 覆盖 `sing-box hysteria-server hy2-subscription`，
+下方双服务安装示例不适用于现网，不重跑安装器。见验收记录 §30。
+
+- 默认 URL 返回通用 Base64 节点列表；`/uri` 返回明文节点列表。
+- `/clash` 返回 Clash/Mihomo 的 `proxy-provider` 节点集；HY2 需要支持它的
+  Mihomo/Clash.Meta，不是原版 Clash。
+- `/sing-box` 返回 sing-box 出站列表。两种结构化格式都是**节点级内容**，不是完整的
+  客户端配置，不覆盖已有分流；具体应用能否直接作为订阅导入需另验。
+- 支持 `Subscription-Userinfo` 流量信息响应头，余额按个人本月额度减上传、下载及
+  保守补账计算，包含已生效的临时加量。下载字段含补账，不是纯实际下载；不虚构到期日。
+  这是 HY2 个人余额，不是 GCP 免费额度，也不包含 Reality 的个人用量。
+
+默认先交付通用订阅，不逐个要求客户端版本；流量卡片由客户端应用而不是内核负责，实际显示
+尚未验证，余额随订阅刷新更新，不是实时推送。
+服务以非 root 身份监听 TCP/18443；公网请求仍可能产生出站费用，限流不等于费用封顶。
+构建、私密交付、换密后保持 URL 的更新步骤及安全边界统一见
+[HY2 节点订阅 URL](./IMPLEMENTATION.md#hy2-节点订阅-url)。
 
 ## Certificate Notes
 
@@ -282,7 +309,8 @@ TLS 节点使用：
 /sys/class/net/<iface>/statistics/tx_bytes
 ```
 
-达到 `150 GiB` 时写 warning；达到 `180 GiB` 时逐一停止并 mask 受保护服务。安装账户后端后应使用：
+最后验收值为警戒 180、停线 195 GiB，覆盖两项代理和订阅。
+以下仅是旧双服务首次安装示例，**不适用于现网**：
 
 ```bash
 sudo INITIAL_USED_GIB=12 LIMIT_GIB=180 SERVICE_NAMES="sing-box hysteria-server" \
@@ -299,7 +327,7 @@ sudo INITIAL_USED_GIB=12 LIMIT_GIB=180 SERVICE_NAMES="sing-box hysteria-server" 
 
 **更直观的新版（2026-10-24 页面与服务端恢复通过）：** 用量页用卡片突出个人剩余额度、80% 预警和接入状态；正常采样与保守补账分开，运行细节折叠。新增 `sudo hy2-admin status --human` 中文摘要，默认 `status` JSON 保持不变；说明和访问步骤见 [常用命令速查](./IMPLEMENTATION.md#常用命令速查) / [用量页](./IMPLEMENTATION.md#用量页)。Git 推送不会更新 VM，不为换界面直接重启 accountd 或重跑恢复。
 
-**账户额度池可调整，不是 GCP 限制：** 新版本允许管理员按授权配置至多 180 GiB，本次目标为 150 GiB，整机 guard 仍为警戒 150/停止 180 GiB。调整池需要已授权的账户程序/配置更新，不能直接重跑安装器；流程见[已安装节点调整额度池](./IMPLEMENTATION.md#已安装节点调整额度池)。
+**账户额度池可调整，不是 GCP 限制：** 新版本允许管理员按授权配置至多 180 GiB，现网本人 150、朋友 30、池 180 GiB，整机警戒/停线由 `egress-guard/approved.policy` 定义为 180/195 GiB。调整池需要已授权的账户程序/配置更新，不能直接重跑安装器；流程见[已安装节点调整额度池](./IMPLEMENTATION.md#已安装节点调整额度池)。
 
 日常只读检查（**VM SSH**）：
 

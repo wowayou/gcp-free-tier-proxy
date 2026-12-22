@@ -21,6 +21,7 @@ CORE = "/usr/local/lib/hy2-account/hy2-account"
 CONFIG = "/etc/hy2-account/config.json"
 PROTOCOL = 1
 GIB = 1 << 30
+MAX_RECOVERY_ADJUSTMENT = 180 * GIB  # Protocol v1, independent of VM thresholds.
 
 
 class Stop(RuntimeError):
@@ -144,7 +145,7 @@ def reviewed_charges(review, before):
         raise Stop("write an 8..200-byte reason documenting the gap and charge evidence")
     if not isinstance(charges, dict) or set(charges) != set(before["accounts"]):
         raise Stop("charges must explicitly cover every account, including disabled/revoked")
-    if any(type(n) is not int or not 0 <= n <= 180 * GIB for n in charges.values()):
+    if any(type(n) is not int or not 0 <= n <= MAX_RECOVERY_ADJUSTMENT for n in charges.values()):
         raise Stop("replace every null with a reviewed nonnegative byte integer; no automatic 0/1 GiB")
     return charges, reason.strip()
 

@@ -94,6 +94,50 @@ elif a[0]=="start":
     def value(self, key):
         return dict(x.split("=", 1) for x in (self.root / "state/state").read_text().splitlines())[key]
 
+    def managed(self):
+        policy = Path(str(self.config) + '.policy')
+        policy.write_text('WARN_GIB=180\nLIMIT_GIB=195\n')
+        policy.chmod(0o644)
+        self.config.write_text(f'POLICY_FILE={policy}\n' + policy.read_text() +
+                               'SERVICE_NAMES="sing-box hysteria-server hy2-subscription"\nINTERFACE=eth0\n')
+        return policy
+
+    def test_managed_thresholds_preserve_counters_warn_then_block(self):
+        self.managed()
+        self.state(used=180*GIB)
+        self.run_guard()
+        self.assertEqual(self.value('warning_logged'), 'true')
+        self.assertEqual(int(self.value('used_bytes')),180*GIB)
+        self.assertEqual(self.value('blocked_by_guard'),'false')
+        self.state(used=195*GIB)
+        self.run_guard(success=False)
+        for s in ('sing-box','hysteria-server','hy2-subscription'):
+            self.assertIn(['stop',s+'.service'],self.calls())
+            self.assertTrue((self.root/'early'/(s+'.service')).is_symlink())
+
+    def test_managed_policy_requires_full_coverage(self):
+        self.managed()
+        self.config.write_text(self.config.read_text().replace(' hy2-subscription', ''))
+        self.run_guard(success=False)
+        for s in ('sing-box','hysteria-server','hy2-subscription'):
+            self.assertIn(['stop',s+'.service'],self.calls())
+            self.assertTrue((self.root/'early'/(s+'.service')).is_symlink())
+
+    def test_managed_policy_drift_blocks_boot_and_runtime(self):
+        p=self.managed()
+        def boot():
+            subprocess.run(['bash',str(ROOT/'egress-guard/generator.sh'),'normal',str(self.root/'early'),'late'],env=self.env,check=True,timeout=5)
+        boot()
+        self.assertFalse((self.root/'early/hysteria-server.service').is_symlink())
+        p.write_text('WARN_GIB=180\nLIMIT_GIB=196\n')
+        boot()
+        for s in ('sing-box','hysteria-server','hy2-subscription'):
+            self.assertTrue((self.root/'early'/(s+'.service')).is_symlink())
+        self.run_guard(success=False)
+        self.assertIn(['stop','hy2-subscription.service'],self.calls())
+        p.unlink()
+        self.run_guard(success=False)
+
     def test_cumulative_upgrade_and_no_reset(self):
         self.state(used=12*GIB, legacy=True)
         (self.root / "sys/eth0/statistics/tx_bytes").write_text("300\n")

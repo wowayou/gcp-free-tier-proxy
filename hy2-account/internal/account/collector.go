@@ -1,6 +1,8 @@
 package account
 
 import (
+	"example.com/gcp-free-tier-proxy/hy2-account/internal/guardpolicy"
+
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -210,7 +212,7 @@ type GuardStatus struct {
 
 // guardStaleSeconds bounds how old the guard status may be. The guard writes it
 // at most every 60 s, so the same bound also covers the month rollover.
-const guardStaleSeconds = 180
+const guardStaleSeconds = guardpolicy.StaleSeconds
 
 // guardMonthOK accepts the current billing month, or the previous month only
 // while that file is still the guard's last pre-rollover write: written before
@@ -229,9 +231,9 @@ func guardMonthOK(g GuardStatus, now time.Time) bool {
 	return g.Month == previous && g.Updated < start.Unix() && now.Unix()-start.Unix() <= guardStaleSeconds
 }
 
-func ReadGuard(path string, now time.Time) (GuardStatus, error) {
+func (c Config) ReadGuard(now time.Time) (GuardStatus, error) {
 	var g GuardStatus
-	f, err := os.Open(path)
+	f, err := os.Open(c.GuardStatusFile)
 	if err != nil {
 		return g, errors.New("VM guard status missing")
 	}
@@ -239,15 +241,19 @@ func ReadGuard(path string, now time.Time) (GuardStatus, error) {
 	if err := DecodeJSON(f, &g, 4096); err != nil {
 		return g, err
 	}
-	if !guardMonthOK(g, now) || g.Used < 0 || g.Limit <= 0 || g.Limit > 180*GiB || g.Warn < 0 || g.Warn >= g.Limit || now.Unix()-g.Updated > guardStaleSeconds || g.Updated > now.Unix()+5 {
+	approved := g.Limit <= guardpolicy.LegacyLimit
+	if c.GuardPolicyFile != "" {
+		approved = guardpolicy.Matches(c.GuardPolicyFile, g.Warn, g.Limit) && g.Limit >= c.QuotaPoolBytes
+	}
+	if !approved || !guardMonthOK(g, now) || g.Used < 0 || g.Limit <= 0 || g.Warn < 0 || g.Warn >= g.Limit || now.Unix()-g.Updated > guardStaleSeconds || g.Updated > now.Unix()+guardpolicy.FutureSeconds {
 		return g, errors.New("VM guard status is stale/invalid")
 	}
 	covered := map[string]bool{}
 	for _, u := range g.Services {
 		covered[strings.TrimSuffix(u, ".service")] = true
 	}
-	if !covered["sing-box"] || !covered["hysteria-server"] {
-		return g, errors.New("VM guard does not cover both proxies")
+	if !covered["sing-box"] || !covered["hysteria-server"] || (c.GuardPolicyFile != "" && !covered["hy2-subscription"]) {
+		return g, errors.New("VM guard does not cover required services")
 	}
 	if !g.Healthy || g.Blocked || g.Used >= g.Limit {
 		return g, errors.New("VM guard is blocked or unhealthy")

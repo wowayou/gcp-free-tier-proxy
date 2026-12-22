@@ -571,11 +571,11 @@ func TestGuardAndSignedHealthWitness(t *testing.T) {
 	month, _ := billingTime(now)
 	g := GuardStatus{Month: month, Limit: 180 * GiB, Warn: 150 * GiB, Healthy: true, Updated: now.Unix(), Services: []string{"sing-box", "hysteria-server"}}
 	must(t, writeJSON(cfg.GuardStatusFile, g, 0644))
-	_, err := ReadGuard(cfg.GuardStatusFile, now)
+	_, err := cfg.ReadGuard(now)
 	must(t, err)
 	g.Services = []string{"sing-box"}
 	must(t, writeJSON(cfg.GuardStatusFile, g, 0644))
-	if _, err := ReadGuard(cfg.GuardStatusFile, now); err == nil {
+	if _, err := cfg.ReadGuard(now); err == nil {
 		t.Fatal("HY2 missing global coverage accepted")
 	}
 	key, _ := base64.StdEncoding.DecodeString(secrets.AuthKey)

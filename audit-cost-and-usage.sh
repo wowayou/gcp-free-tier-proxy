@@ -5,8 +5,14 @@ set -euo pipefail
 
 VM_NAME="${VM_NAME:-singbox-free}"
 ZONE="${ZONE:-us-west1-b}"
-WARN_GIB="${WARN_GIB:-150}"
-LIMIT_GIB="${LIMIT_GIB:-180}"
+# No implicit project budget. Use the reviewed policy or supply both values.
+if [[ -z "${WARN_GIB:-}" && -z "${LIMIT_GIB:-}" ]]; then
+  policy="${GUARD_POLICY_FILE:?Set GUARD_POLICY_FILE to the active reviewed policy, or pass WARN_GIB and LIMIT_GIB together.}"
+  mapfile -t thresholds <"$policy"
+  [[ ${#thresholds[@]} == 2 && ${thresholds[0]} == WARN_GIB=* && ${thresholds[1]} == LIMIT_GIB=* ]] || exit 1
+  WARN_GIB=${thresholds[0]#*=}; LIMIT_GIB=${thresholds[1]#*=}
+fi
+[[ ${WARN_GIB:-} =~ ^[0-9]{1,6}$ && ${LIMIT_GIB:-} =~ ^[0-9]{1,6}$ ]] && ((10#$WARN_GIB<10#$LIMIT_GIB)) || { echo 'Provide both approved WARN_GIB and LIMIT_GIB.' >&2; exit 1; }
 STANDARD_FREE_GIB="${STANDARD_FREE_GIB:-200}"
 BILLING_TIMEZONE="${BILLING_TIMEZONE:-America/Los_Angeles}"
 export CLOUDSDK_CORE_DISABLE_PROMPTS=1
@@ -176,7 +182,7 @@ Do not approve a Hysteria 2 trial when:
 - an unexpected paid SKU exists;
 - Standard Tier cannot be confirmed on the VM;
 - sent bytes are at or above ${WARN_GIB} GiB;
-- the 180 GiB VM guard is missing, unhealthy, or its baseline was not seeded from this audit.
+- the ${LIMIT_GIB} GiB VM guard is missing, unhealthy, or its baseline was not seeded from this audit.
 
 This script is read-only. Cloud Monitoring sent bytes include traffic that might not
 be billable and can differ from the finalized billing report.

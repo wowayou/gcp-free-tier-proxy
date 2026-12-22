@@ -6,6 +6,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Routine reinstall preserves existing policy and the protected-service list.
 # Never silently shrink a two-proxy guard back to the legacy single service.
 CONFIG_FILE=/etc/default/gcp-egress-guard
+# Never overwrite a managed approval with an inline legacy configuration.
+if [[ -e "$CONFIG_FILE.policy" || -L "$CONFIG_FILE.policy" ]] || { [[ -f "$CONFIG_FILE" ]] && grep -q '^POLICY_FILE=' "$CONFIG_FILE"; }; then
+  echo 'Managed egress policy detected; use a reviewed paired update, not a legacy reinstall.' >&2; exit 1
+fi
+readonly LEGACY_LIMIT_GIB=180
 old_services="" old_legacy="" old_limit="" old_warn="" old_interface="" old_timezone="" old_auto=""
 if [[ -r "$CONFIG_FILE" ]]; then
   while IFS='=' read -r key value; do
@@ -18,7 +23,7 @@ if [[ -r "$CONFIG_FILE" ]]; then
     esac
   done <"$CONFIG_FILE"
 fi
-LIMIT_GIB="${LIMIT_GIB:-${old_limit:-180}}"
+LIMIT_GIB="${LIMIT_GIB:-${old_limit:-$LEGACY_LIMIT_GIB}}"
 WARN_GIB="${WARN_GIB:-${old_warn:-150}}"
 # If the independent HY2 account backend already exists, never silently
 # install a legacy single-service guard that would leave it unprotected.
@@ -38,7 +43,7 @@ GUARD_BIN=/usr/local/sbin/gcp-egress-guard
 
 integer() { [[ "$2" =~ ^[0-9]{1,6}$ ]] || { echo "$1 must be a nonnegative integer (max 6 digits)." >&2; exit 1; }; }
 integer LIMIT_GIB "$LIMIT_GIB"; integer WARN_GIB "$WARN_GIB"
-((10#$LIMIT_GIB>0 && 10#$LIMIT_GIB<=180 && 10#$WARN_GIB<10#$LIMIT_GIB)) || { echo 'Require 0 <= WARN_GIB < LIMIT_GIB <= 180; do not expand the egress budget.' >&2; exit 1; }
+((10#$LIMIT_GIB>0 && 10#$LIMIT_GIB<=LEGACY_LIMIT_GIB && 10#$WARN_GIB<10#$LIMIT_GIB)) || { echo 'Require 0 <= WARN_GIB < LIMIT_GIB <= 180; do not expand the egress budget.' >&2; exit 1; }
 [[ "$START_NEXT_MONTH" == true || "$START_NEXT_MONTH" == false ]] || exit 1
 case "$CHECK_INTERVAL" in 30s|60s|1min) ;; *) echo 'Use CHECK_INTERVAL=30s, 60s or 1min; do not weaken the bounded local guard cadence.' >&2; exit 1 ;; esac
 [[ "$BILLING_TIMEZONE" =~ ^[A-Za-z0-9_+.-]+(/[A-Za-z0-9_+.-]+)*$ && "$BILLING_TIMEZONE" != *..* && -e "/usr/share/zoneinfo/$BILLING_TIMEZONE" ]] || exit 1

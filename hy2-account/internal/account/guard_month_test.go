@@ -31,16 +31,16 @@ func TestGuardMonthRolloverAcceptsLastPreviousMonthWrite(t *testing.T) {
 		}
 		guardFile(t, cfg, c.previous, c.start.Add(-44*time.Second), false)
 		for _, after := range []time.Duration{0, 4 * time.Second, 60 * time.Second, 135 * time.Second} {
-			if _, err := ReadGuard(cfg.GuardStatusFile, c.start.Add(after)); err != nil {
+			if _, err := cfg.ReadGuard(c.start.Add(after)); err != nil {
 				t.Fatalf("%s +%s: pre-rollover guard write rejected: %v", c.name, after, err)
 			}
 		}
 		// Normal staleness still ends the tolerance; no separate longer window.
-		if _, err := ReadGuard(cfg.GuardStatusFile, c.start.Add(137*time.Second)); err == nil {
+		if _, err := cfg.ReadGuard(c.start.Add(137 * time.Second)); err == nil {
 			t.Fatalf("%s: stale previous-month guard accepted", c.name)
 		}
 		guardFile(t, cfg, c.previous, c.start.Add(-time.Second), false)
-		if _, err := ReadGuard(cfg.GuardStatusFile, c.start.Add(181*time.Second)); err == nil {
+		if _, err := cfg.ReadGuard(c.start.Add(181 * time.Second)); err == nil {
 			t.Fatalf("%s: previous-month guard accepted past the bound", c.name)
 		}
 	}
@@ -64,19 +64,19 @@ func TestGuardMonthRolloverKeepsFailClosedChecks(t *testing.T) {
 		{"blocked previous month", "2026-10", start.Add(-10 * time.Second), true},
 	} {
 		guardFile(t, cfg, c.month, c.updated, c.blocked)
-		if _, err := ReadGuard(cfg.GuardStatusFile, now); err == nil {
+		if _, err := cfg.ReadGuard(now); err == nil {
 			t.Fatalf("%s accepted", c.name)
 		}
 	}
 	// The month after the boundary must not accept a stale previous label
 	// mid-month (ordinary staleness plus the bounded allowance).
 	guardFile(t, cfg, "2026-10", start.Add(-10*time.Second), false)
-	if _, err := ReadGuard(cfg.GuardStatusFile, start.Add(24*time.Hour)); err == nil {
+	if _, err := cfg.ReadGuard(start.Add(24 * time.Hour)); err == nil {
 		t.Fatal("previous-month guard accepted mid-month")
 	}
 	// Current month keeps working exactly as before.
 	guardFile(t, cfg, "2026-11", start.Add(16*time.Second), false)
-	if _, err := ReadGuard(cfg.GuardStatusFile, start.Add(20*time.Second)); err != nil {
+	if _, err := cfg.ReadGuard(start.Add(20 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 }

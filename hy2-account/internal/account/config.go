@@ -21,8 +21,9 @@ import (
 const GiB int64 = 1 << 30
 
 // This is a configuration ceiling, not a default allocation or a billing
-// allowance. The independently enforced VM egress guard stays at <=180 GiB.
+// allowance. VM thresholds and one-shot recovery adjustments are independent.
 const MaxQuotaPoolGiB int64 = 180
+const MaxRecoveryAdjustment = 180 * GiB // recovery protocol v1; also checked by hy2-recover
 const MaxBody = 4096
 const MaxStatsBody = 4 << 20
 
@@ -48,6 +49,7 @@ type Config struct {
 	StatsURL           string `json:"stats_url"`
 	GenerationFile     string `json:"generation_file"`
 	GuardStatusFile    string `json:"guard_status_file"`
+	GuardPolicyFile    string `json:"guard_policy_file,omitempty"`
 	HealthFile         string `json:"health_file"`
 	HealthBlockedFile  string `json:"health_blocked_file"`
 	Certificate        string `json:"certificate"`
@@ -151,6 +153,9 @@ func loopbackAddress(addr string) error {
 
 func (c Config) Validate() error {
 	paths := []string{c.Database, c.Database + ".pull", c.Database + ".delta", c.Anchor, c.SecretsFile, c.AdminSocket, c.GenerationFile, c.GuardStatusFile, c.HealthFile, c.HealthBlockedFile, c.HealthBlockedFile + ".lock", c.HealthBlockedFile + ".recovery.lock", c.Certificate, c.BackupDir}
+	if c.GuardPolicyFile != "" {
+		paths = append(paths, c.GuardPolicyFile)
+	}
 	seen := map[string]bool{}
 	for _, p := range paths {
 		if !filepath.IsAbs(p) || filepath.Clean(p) != p || seen[p] {

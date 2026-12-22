@@ -230,7 +230,7 @@ func HealthCheck(cfg Config, secrets Secrets, mode string) error {
 		return err
 	}
 	h, healthErr := VerifyHealth(cfg.HealthFile, key, now)
-	_, guardErr := ReadGuard(cfg.GuardStatusFile, now)
+	_, guardErr := cfg.ReadGuard(now)
 	if mode == "gate" {
 		if guardErr != nil {
 			return guardErr

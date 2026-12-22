@@ -18,6 +18,10 @@
 
 ## Current Architecture
 
+> **2026-12-22 05:17 UTC 已上线：owner 150、朋友 30、池 180、整机警戒 180/停线 195 GiB。** `egress-guard/approved.policy` 已配套发布；Reality PID 948085 保持，原双订阅通过。`/root/hy2-policy-20261222T051350Z/recovery/attempt/` 已成功，owner +1073743617 bytes、朋友 +0；严禁重放部署、恢复、arm、改额或重复补记。运行中 `.delta` 须匹配账本代次，不是 `.pull`，均不得手改或删除。见 STAGE-A-ACCEPTANCE.md §31。
+
+> **2026-12-21 23:48 UTC：独立 HY2 订阅已上线。** `hy2-subscription` 非 root、HTTPS TCP/18443，两个账户默认 URL 公网通过。保护覆盖三服务，保留 150/180 GiB。不得重跑发布、重建令牌、复用防火墙标签或回退为双服务 guard。客户端导入/余额显示未验证。见 `STAGE-A-ACCEPTANCE.md` §30。
+
 > **2026-12-20 11:43 UTC：业务 UDP 已开启并单次恢复，服务端验收及只读收尾通过。** 仅改 `/etc/hysteria/server.json` 的 `disableUDP: false`；CLI/accountd/Reality 未替换或重启，配额120/30/150、guard150/180不变。`/root/hy2-udp-20261220T112739Z/recovery/attempt/` 有成功回执，owner +1073744045 bytes、朋友 +0 已提交，**不得重跑本次执行器、恢复、arm 或重复补记**。线上旧 export/render-core 仍是 TCP-only，不能重新渲染覆盖现网；本地新代码已支持 TCP+UDP。实际 Skydive/公网客户端未验证，详见 `STAGE-A-ACCEPTANCE.md` §29。下次先按维护手册一次问全确认项，复用未变化的答复，不删除恢复审核边界。
 
 > **2026-12-01 09:26 UTC：owner 临时加量功能已部署，HY2 已恢复。** `/root/hy2-owner-topup-20261201/recovery/attempt/` 已有成功回执，本次 owner +1073744902 bytes、朋友 +0 的停机补记已提交；不得重跑发布、恢复、arm 或重复补记。基础池、guard、Reality 未改，临时加量未发放。服务端验收和未覆盖项见 `STAGE-A-ACCEPTANCE.md` §28。
@@ -81,10 +85,10 @@ port: 443/udp
 
 ```text
 gcp-egress-guard
-warn: 150 GiB/month
-limit: 180 GiB/month
-services: sing-box hysteria-server
-action: stop and mask both
+warn: 180 GiB/month
+limit: 195 GiB/month
+services: sing-box hysteria-server hy2-subscription
+action: stop and mask all three
 ```
 
 独立共享健康联动：
@@ -112,6 +116,7 @@ Cloud Shell only:
 Local build/edit only:
 
 - Edit files and Markdown.
+- Build/test `hy2-account/cmd/hy2-subscription` separately without replacing CLI/accountd. The fifth window deployed the modefix binary. Do not replay any adapter, publication or rollback. Preserve private receipts and URLs; never fall back to direct public checks. See STAGE-A-ACCEPTANCE.md §30.
 - Build/test the Go account program; do not compile it on the e2-micro.
 - Run `download-hysteria-release.sh` only when a bounded, explicit download is acceptable; never auto-download during install.
 - Run static checks and fake-systemctl regression tests.
@@ -151,8 +156,9 @@ VM only:
 - Use `hy2-recover` only with matching recovery-protocol CLI/accountd after a separately authorized paired update; old in-flight health processes must also have exited. The helper persists `attempt/` before arm. Never delete/reuse an attempt or copy old charges to bypass its stop; even an empty attempt means reconcile first.
 - Do not infer recovery charges from `clean`/`unplanned`, a nominal 5-second sampling period, successful prepare-stop, or revoked status. Every account starts at null and requires explicitly reviewed additional bytes, including disabled/revoked accounts; zero needs evidence too.
 - Keep root `health run` and `system arm` serialized by the same persistent-inode control lock across decision, mutation and latch/reload. Never unlink lock files or stop protection timers to bypass contention; `health gate` must remain read-only and lock-free.
+- The optional subscription tool may only GET the existing loopback page status API; never give it root/admin-socket or ledger access, expose the management page, hand subscribers its secret-bearing config, or let its failure affect proxy services. Node-only URI/Mihomo/sing-box feeds do not authorize replacing client routing or global proxy. Usage includes conservative adjustments; errors/stale data fail without fake zero/full balances. Actual subscription import/traffic display depends on the client app, not just its kernel. Do not treat request limits as a billing cap or drop subscription coverage from the three-service guard.
 - Keep page and `status --human` presentation read-only; default `status` JSON and exact counters must remain compatible. Unknown ledger/guard data must not become a zero balance or an old green page. Separate sampled usage, conservative adjustments, account-pool allocation and VM egress; do not expose credentials, add browser scripts/CDNs, or imply client access/ban isolation from local readiness.
-- Do not increase an account pool or quota without explicit approval. The historical 140 GiB pool is a revisitable conservative allocation, not a GCP limit; code may accept explicit pools up to 180 GiB, but the approved current target is 150 GiB (owner 120, friend 30). Keep the independent 150/180 GiB VM guard unchanged; pool edits require a matched CLI/accountd update and authorized maintenance, never reinstall/init or erase usage.
+- Do not increase an account pool or quota without explicit approval. The historical 140 GiB pool is a revisitable conservative allocation, not a GCP limit; code may accept explicit pools up to 180 GiB, with the new authorized target 180 GiB (owner 150, friend 30). Changing the live 180/195 GiB guard requires matching approved policy, runtime, generator, account and subscription checks; pool edits require a matched CLI/accountd update and authorized maintenance, never reinstall/init or erase usage.
 - Do not switch traffic to global proxy by default.
 - Do not enable Cloudflare orange cloud, Argo, WARP, CDN, Load Balancer, Cloud NAT, or Cloud DNS as part of routine maintenance.
 - Do not add UDP-heavy protocols by default.
@@ -211,6 +217,8 @@ If the check fails, restore the last verified safe configuration. During/after H
 - `recover-hy2.py`: manual reviewed recovery (`hy2-recover`), private one-attempt receipts, bounded read-only polling; never invent charges or retry uncertain writes.
 - `sync-hysteria-cert.sh`: root-only validated certificate publication for HY2.
 - `hy2-account/`: Go controller, page, systemd templates, migration tool, tests.
+- `hy2-account/cmd/hy2-subscription` / `hy2-account/internal/subscription`: separate read-only subscription binary, private preparation/refresh, bounded loopback status reads and TLS listener; public binds require explicit opt-in, a non-root process and a fresh three-service guard status. Guard failure exits only this process; no installer, cloud calls, database access or proxy service actions.
+- `hy2-account/systemd/hy2-subscription.service`: deployed non-root, resource-bounded, no-auto-restart template; keeps certificate access while isolating core/statistics secrets and ledger/admin paths. See IMPLEMENTATION.md.
 - `tests/`: Python guard regressions and standalone pinned-core feasibility gate.
 - `issue-acme-cloudflare-token.sh`: certificate issuance with Cloudflare token and HY2 sync hook.
 - `add-vless-tls-inbound.sh`: append/update VLESS TLS inbound in sing-box config.
@@ -254,6 +262,8 @@ cd hy2-account
 gofmt -l .
 go vet ./...
 go test ./...
+# Optional subscription candidate; fixtures only, no real proxy core.
+go test -race ./internal/subscription ./cmd/hy2-subscription
 # Optional real-core gate; requires explicit HY2_BIN and is loopback-only
 HY2_BIN=/path/to/verified/hysteria go test -race ./internal/account -run TestPinned -v
 ```
@@ -312,7 +322,7 @@ Do not restart the whole service for a single-account quota/ban issue. Do not tr
 Prefer choices that make cost visible and bounded:
 
 - Keep Standard Tier assumptions documented.
-- Keep `180 GiB` guard active.
+- Keep the approved VM guard active, retaining the exact cumulative counters and all protected services.
 - Avoid unnecessary GCP managed services.
 - Avoid leftover static IPs, snapshots, disks, forwarding rules, Cloud Routers, and DNS zones.
 

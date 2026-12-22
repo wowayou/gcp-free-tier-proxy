@@ -32,7 +32,7 @@
 - 能接受 UDP 443 的暴露面，且客户端网络不封锁 QUIC/UDP。
 - 愿意维护本地 SQLite、证书同步和健康联动。
 
-HY2 主用不代表全局代理，也不替代整机熔断。个人额度只是软限额，整机 180 GiB 保护仍然保留。
+HY2 主用不代表全局代理，也不替代整机熔断。个人额度只是软限额，整机仍有独立的 195 GiB 停线保护。
 
 ### 选择 Reality 作为备用
 
@@ -277,10 +277,10 @@ anysphere.co
 
 - GCP Standard Tier 出站额度有限。
 - 同一个 AI 账号最好保持出口一致。
-- 视频和下载很容易把 180 GiB 熔断打满。
+- 视频和下载很容易触发整机熔断。
 - 全局代理会让问题排查变复杂。
 
-## 费用和 180 GiB 熔断怎么影响选择
+## 费用和整机熔断怎么影响选择
 
 `gcp-egress-guard` 看的是 VM 默认网卡的 `tx_bytes`，也就是这台 VM 发出去的流量。
 
@@ -300,13 +300,12 @@ SSH 回包
 达到阈值时：
 
 ```text
-150 GiB: 写 warning 日志
-180 GiB: stop + mask sing-box 和 hysteria-server
+180 GiB: 写 warning 日志
+195 GiB: stop + mask sing-box、hysteria-server 和 hy2-subscription
 ```
 
 Reality 和 TLS 在同一个 `sing-box` 服务里，HY2 是独立服务；安装账户后端时必须在
-`SERVICE_NAMES` 中同时列出两个服务，避免只停 sing-box 而让 HY2 继续跑。开机 generator 和
-启动门禁也要同时覆盖两个服务。
+`SERVICE_NAMES` 中同时列出两个代理；现网另含订阅服务，开机保护和运行保护均核对三项覆盖。
 
 ## 推荐决策树
 

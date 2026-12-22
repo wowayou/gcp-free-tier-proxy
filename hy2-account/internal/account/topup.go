@@ -113,7 +113,7 @@ func (s *Store) grantOwner(req AdminRequest, gen string, clock func() time.Time)
 		if req.ExpectedMonth != month || req.MaxBytes <= 0 {
 			return errors.New("current billing month and positive confirmation cap required")
 		}
-		g, e := ReadGuard(s.cfg.GuardStatusFile, now)
+		g, e := s.cfg.ReadGuard(now)
 		if e != nil || sharedBlocked(s.cfg.HealthBlockedFile) || !eFresh(m, now) || m.Hold || m.Generation != gen || s.pullUnresolved || !s.deltaBaselinedLocked(m.Generation) {
 			return errors.New("guard or ledger not ready")
 		}

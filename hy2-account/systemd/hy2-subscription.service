@@ -1,0 +1,39 @@
+[Unit]
+Description=Private read-only HY2 node subscription and usage headers
+After=network.target gcp-egress-guard.service hy2-accountd.service
+StartLimitIntervalSec=300
+StartLimitBurst=1
+
+[Service]
+Type=simple
+User=hy2-subscription
+Group=hy2-subscription
+SupplementaryGroups=hysteria
+ExecStart=/usr/local/lib/hy2-subscription/hy2-subscription serve --config /etc/hy2-subscription/config.json --allow-public-listen
+Restart=no
+TimeoutStartSec=15s
+TimeoutStopSec=10s
+UMask=0077
+Environment=GOMEMLIMIT=48MiB
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadOnlyPaths=/etc/hy2-subscription /usr/local/lib/hy2-subscription /etc/hysteria/certs /run/gcp-egress-guard
+InaccessiblePaths=-/etc/hysteria/server.json -/etc/hy2-account -/etc/s-box -/etc/sing-box -/var/lib/hy2-account -/var/lib/hy2-account-witness -/var/lib/gcp-egress-guard -/run/hy2-account
+MemoryMax=64M
+CPUQuota=20%
+TasksMax=32
+LimitNOFILE=128
+
+[Install]
+WantedBy=multi-user.target

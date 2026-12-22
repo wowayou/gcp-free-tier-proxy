@@ -355,7 +355,7 @@ func (d *Daemon) AuthHandler(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, 400, map[string]any{"ok": false})
 		return
 	}
-	if _, err := ReadGuard(d.Config.GuardStatusFile, now); err != nil || sharedBlocked(d.Config.HealthBlockedFile) {
+	if _, err := d.Config.ReadGuard(now); err != nil || sharedBlocked(d.Config.HealthBlockedFile) {
 		jsonResponse(w, 200, map[string]any{"ok": false})
 		return
 	}
@@ -413,7 +413,7 @@ func (d *Daemon) Status(now time.Time) (Status, error) {
 	if err != nil {
 		return v, err
 	}
-	g, e := ReadGuard(d.Config.GuardStatusFile, now)
+	g, e := d.Config.ReadGuard(now)
 	v.Guard = g
 	v.VMRemaining = g.Limit - g.Used
 	if v.VMRemaining < 0 {
@@ -459,7 +459,7 @@ func (d *Daemon) publish(now time.Time) error {
 	d.publishMu.Lock()
 	defer d.publishMu.Unlock()
 	m, metaErr := d.Store.Meta()
-	g, guardErr := ReadGuard(d.Config.GuardStatusFile, now)
+	g, guardErr := d.Config.ReadGuard(now)
 	gen, genErr := d.Collector.Generation()
 	h := Health{Updated: now.Unix(), LastSample: m.LastSample, ArmUntil: m.ArmUntil, Review: m.Review, Hold: m.Hold, Reason: m.Reason}
 	h.Bootstrap = metaErr == nil && guardErr == nil && !m.Review && m.Hold && m.ArmUntil >= now.Unix()

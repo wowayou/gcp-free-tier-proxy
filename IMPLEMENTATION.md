@@ -65,7 +65,7 @@ CLI只读验证HY2 inactive/failed；数据锁排除仍在运行的accountd。�
 
 **2026-12-20 沟通教训：** 本轮先问维护授权，再分别追问费用和备用通道，造成多次打断；还未在授权前验证 SDK 代理和既有 SSH 身份的适配方式，消耗了窗口。下次先按上述清单一次询问；技术预检代理连通性、缓存主机密钥与 SSH 身份可在授权范围内自行处理，不把实现细节变成用户确认。本地直连失败不是服务故障证据，禁止因此关闭代理、改云端 SSH 或放宽主机校验。既有已批准事项复用；新的账务/证据/恢复风险才是暂停理由。窗口到期前预留至少5分钟收尾，没有足够时间完成恢复就不开始停机。
 
-**GCP 预算告警仅用于通知，并非硬性费用上限。** 账单/告警可能有延迟，不会因为设置了预算就自动关闭 VM 或停止计费；本项目 `create-budget-alert.sh` 只创建告警，未配置自动停服。本轮未验证控制台实际告警金额或另设的自动化。继续保留150/180 GiB的VM流量保护与个人额度；180 GiB也是采样软限额，不是GCP美元预算，停止代理后磁盘/IPv4等费用仍可能继续。预算提醒不能替代共享额度核验，或授权关闭保护、增加配额/付费服务。
+**GCP 预算告警仅用于通知，并非硬性费用上限。** 账单/告警可能有延迟，不会因为设置了预算就自动关闭 VM 或停止计费；本项目 `create-budget-alert.sh` 只创建告警，未配置自动停服。本轮未验证控制台实际告警金额或另设的自动化。现网 VM 警戒/停线为 180/195 GiB；195 GiB 也是采样软限额，不是GCP美元预算，停止代理后磁盘/IPv4等费用仍可能继续。预算提醒不能替代共享额度核验，或授权关闭保护、增加配额/付费服务。
 
 ## 当前维护基线
 
@@ -82,7 +82,7 @@ CLI只读验证HY2 inactive/failed；数据锁排除仍在运行的accountd。�
 | HY2 主用 | 官方 Hysteria 2 v2.13.0 独立服务，`443/udp`；原客户端访问已通过 |
 | 可选备用证书节点 | `VLESS TCP+TLS`，默认 `443/tcp`，冲突时回退 `8443/tcp`（本次未部署） |
 | 账户控制 | `hy2-accountd` + SQLite + root-only `hy2-admin` + 只读用量页 |
-| 流量保护 | `gcp-egress-guard`，默认 180 GiB/月，覆盖 `sing-box` 与 `hysteria-server` |
+| 流量保护 | `gcp-egress-guard`，现网警戒 180、停线 195 GiB/月，覆盖 `sing-box`、`hysteria-server`、`hy2-subscription` |
 
 继续保持禁用：
 
@@ -107,7 +107,7 @@ CLI只读验证HY2 inactive/failed；数据锁排除仍在运行的accountd。�
 - 机器类型只用 `e2-micro`。
 - 启动盘只用 `pd-standard`，大小不超过 `30GB`。
 - IPv4 与网络出站可能产生费用，不能承诺 0 美元。本次 11 月费用样本的 IPv4 净额为零，但 Carrier Peering 已收费；不要无依据额外加算 IPv4，也不要推定未来永久免收。
-- Standard Tier 定价页当前列 200 GiB/月跨区域共享，概览页却列每区域/每 SKU 200 GB；差异未澄清前不扩大额度。本项目仍用 `180 GiB` 做 VM 内软熔断，但这不是其他网络 SKU 的免费保证。
+- Standard Tier 定价页当前列 200 GiB/月跨区域共享，概览页却列每区域/每 SKU 200 GB；口径差异未澄清。用户接受风险后采用 `195 GiB`（约 209.38 GB）VM 软熔断，不保证免费。
 - 预算提醒只是通知，不是硬上限；`install-egress-guard.sh` 限制的是受保护代理的采样出站量，不是美元费用封顶。费用估算与本次结案见 [调查记录第12节](gcp-billing/INVESTIGATION-PLAN.md#12-费用估算与最终结案决定2026-11-11)。
 
 ## 文件说明
@@ -366,7 +366,7 @@ sudo journalctl -t gcp-egress-guard -n 50 --no-pager
                                                 ├─ 只读用量页（SSH 隧道）
                                                 └─ root-only Unix socket ← hy2-admin
 
-gcp-egress-guard ── 180 GiB/月时停止并 mask sing-box + hysteria-server
+gcp-egress-guard ── 195 GiB/月时停止并 mask sing-box + hysteria-server + hy2-subscription
 hy2-health.timer ── 共享统计/数据库故障时独立停止并 mask hysteria-server
 ```
 
@@ -484,7 +484,7 @@ sudo CONFIRM_LOCAL_INSTALL=yes \
 
 参数说明：
 
-- `QUOTA_POOL_GIB` 必须 `>0` 且 `<=180`；140 只是前期保守示例，不是 GCP 上限。当前用户明确授权的目标池为 150 GiB（owner 120 + 朋友 30），并非允许自动用满 180；月中上线、其他 VM 用量或账单异常仍需复核。整机 guard 150/180 GiB 不变。
+- `QUOTA_POOL_GIB` 必须 `>0` 且 `<=180`；140 只是前期保守示例，不是 GCP 上限。现网明确授权池为 180 GiB（owner 150 + 朋友 30），整机 guard 180/195 GiB；月中上线、其他 VM 用量或账单异常仍需复核。
 - `HY2_SERVER_ADDRESS` 可选；默认等于 `HY2_DOMAIN`，需要 IP 连接配域名 SNI 时再分开设置。
 - **业务 UDP（2026-12-20 服务端已开）**：现网 `disableUDP: false` 对所有认证账户生效。此次未更新 CLI/accountd，因此线上旧 `render-core` 仍生成 `true`，不要直接重渲染覆盖现网；本地新代码已改为 `false`，将来更新程序仍需另行授权。已有节点无需重装、换密、开新入站或重启 accountd。须先获维护窗口授权并复核账单和共享额度，私密备份 `/etc/hysteria/server.json` 后用结构化 JSON 工具仅改 `disableUDP`，核对其他字段不变。按本文计划停机和审核恢复流程切换 HY2，不直接 restart；回退同样走受控流程，不能复用旧 attempt。核验保护、账户状态、TCP 和目标应用 UDP。旧版导出工具仍可能生成 TCP 限制，按 README 客户端说明处理。
 - 默认回环端口是 auth `18081`、page `18082`、stats `18083`；安装器会检查本机 TCP 冲突。
@@ -646,7 +646,14 @@ sudo hy2-admin status
 
 ### 已安装节点调整额度池
 
-**不重跑安装器、不改 guard，也不清账。** `140 GiB` 是原部署采用的保守值，新的配置校验和 CLI 支持显式上限 180 GiB；本次仅批准 `150 GiB` 池以及 owner 月总额 `120 GiB`，朋友原 `30 GiB` 不变。GB 与 GiB 不同，本项目命令/账本始终按 GiB（2³⁰ 字节）；这里不是直接管理 Google 免费额度。
+**2026-12-22 05:17 UTC 已上线，已完成单次恢复及改额，禁止重放（验收记录 §31）：** owner 150、朋友 30、基础池 180 GiB；整机警戒 180、停线 195 GiB。账本按字节，1 GiB = 2³⁰ 字节。停线高于池的 15 GiB 供 Reality、协议开销、订阅和管理等共享，并非费用封顶或保证可用的余额。当前方案要求专门配套更新，不执行下方历史示例。
+
+- 基础池来自 `/etc/hy2-account/config.json` 的 `quota_pool_bytes`，个人月额度通过账户 CLI 修改。180 GiB 基础池校验上限、恢复协议 v1 单账户补记上限、180 秒 guard 新鲜度互不相干，不能全局替换数字。
+- `egress-guard/approved.policy` 是整机阈值的发布输入，仅两行规范十进制 `WARN_GIB`、`LIMIT_GIB`（LF 结尾）。VM 原子发布至 `/etc/default/gcp-egress-guard.policy`，root:root `0644`，不含凭据。由同一输入生成 `/etc/default/gcp-egress-guard` 内对应字段及 `POLICY_FILE` 引用；不得放宽原配置权限。运行脚本与开机生成器独立逐字节核对，缺失、漂移或缺少三服务覆盖则阻断。未引用政策的旧配置仍不能越过原 180 GiB 上限。不要用旧安装器重装或重置计数。
+- 账户与订阅配置通过 `guard_policy_file` 指向该文件，核对实时状态与批准值；不使用动态状态自身作为批准依据。只修改配置和替换配套程序，不重建订阅、账户或核心配置。仅在停机补记逐户获准、备份完成、旧健康检查退出、guard 新鲜且保持累计后单次恢复，然后执行一次 `hy2-admin user quota owner --gib 150`，核对账本、保护、Reality PID 及原订阅响应。任何不确定写入先对账，不重试。
+- Cloud Shell 审计必须显式给出当前 `WARN_GIB` 和 `LIMIT_GIB`，或以 `GUARD_POLICY_FILE` 指向已与现场核实一致的策略文件。候选未上线时不得以较高值判断当前风险。
+
+**下方为原 120/30/150 方案历史示例，不是待执行命令。**
 
 额度池在 `/etc/hy2-account/config.json` 的 `quota_pool_bytes`，账户月额在 SQLite。只改配置文件不会更新已运行 accountd；旧程序也会拒绝池大于 140。必须在授权维护中停止 HY2、私密备份账本/独立见证/配置及旧程序，停 accountd 后原子替换配套二进制，并以结构化 JSON 仅更改池字段，保持 root:hy2-account `0640`，然后仅启动 accountd、有限等待就绪。确认 CLI 和运行中 accountd 均为新程序、池为 `161061273600` bytes、全部账本和凭据未变后，再**单次**执行：
 
@@ -681,7 +688,7 @@ owner 目标月额为 `128849018880` bytes。HY2 已停时，quota 更新可能�
 
 `status --human` 是本次新增的易读格式，**2026-10-24 r3 账户程序/页面及服务端恢复已通过**；其他未更新的旧节点继续使用 `status`。它仅向 accountd 发出一次原有 `status` 请求，用 GiB 和中文显示服务端状态、个人余额、正常采样/补账及踢出提醒，不导出凭据、不获取控制锁、不执行 `health run` 或服务操作。默认 `status` 仍是原始 JSON，精确字节与自动化解析不变。
 
-**本次已有朋友继续使用原HY2链接/密码，无需重建、重新导入或rotate。** `export`只是再次导出同一份凭据；只有明确批准的密码轮换才需要重新交付。当前已批准池150 GiB已分配为owner120+朋友30，新增/扩额前先核对池占用；不要自动扩大池或降低朋友额度。上表quota设置的是月总额，不是额外增加，也不清已用；失败/超时先查status，不能以重启全服兜底单人问题。
+**本次已有朋友继续使用原HY2链接/密码，无需重建、重新导入或rotate。** `export`只是再次导出同一份凭据；只有明确批准的密码轮换才需要重新交付。当前已批准池180 GiB已分配为owner150+朋友30，新增/扩额前先核对池占用；不要自动扩大池或降低朋友额度。上表quota设置的是月总额，不是额外增加，也不清已用；失败/超时先查status，不能以重启全服兜底单人问题。
 
 新建成功只显示私密文件路径，分享链接在 `/root/hy2-credentials/friend-1.txt`，通过私密渠道交付，不贴聊天。`user list` 的 used/quota 单位是字节（90 GiB = 96636764160）。`--foreground` 不能省：缺它时 `watch` 在交互终端会被挂起、到时也不退出（已在伪终端复现）。到时退出 124 是正常停止观察，不是代理故障。日志先脱敏。
 
@@ -725,7 +732,7 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18082:127.0.0.1:18082 YOUR_EXIST
 | 单人超额/禁用/撤销 | 只拒绝该人新认证并封该人的会话；不重启全服 |
 | 单人 `/kick` 超时 | 显示未完成，最多 3 次有限重试；用 `retry-ban` 人工重试，禁止全服重启兜底 |
 | 统计持续过期、数据库/控制服务故障 | `hy2-health.timer` 独立停止并 mask HY2；页面本身失败不触发停服 |
-| 整机达到 180 GiB 或状态不可信 | `gcp-egress-guard` 停止并 mask 两个服务 |
+| 整机达到当前停线或状态不可信 | `gcp-egress-guard` 停止并 mask 配置中的服务（现网含两项代理与订阅） |
 | 核心异常重启/计数回退/恢复旧备份 | 保持认证关闭并记录缺口，显式核验/补账后才可恢复 |
 
 整机熔断不是普通故障重启场景：先核对 Billing、当前月份/累计及故障原因，并确认两个代理都已停。经授权才可在 **VM SSH** 执行一次 `sudo /usr/local/sbin/gcp-egress-guard --resume --no-start`；达到本月 180 GiB 时不能通过 resume 绕过，更不能改低累计或提高上限。
@@ -782,7 +789,7 @@ df -i / /var/lib/hy2-account
 ```
 
 - 正常：`healthy`、`core_live`、`authentication_allowed` 为 true；`accounting.review/hold` 和 `shared_health_blocked` 为 false；`vm_error/stats_error/certificate_error/data_error` 为空。**healthy 不包含证书错误检查**，不能只看一个绿色字段。
-- `accounting.last_sample` 是 Unix 纳秒；距当前应不超过 30 秒。guard 的 `updated` 是 Unix 秒，距当前不超过 180 秒；月份正确、覆盖两个服务、未 blocked、累计小于 limit 才可用。文件缺失/过期是未知，不是零用量。
+- `accounting.last_sample` 是 Unix 纳秒；距当前应不超过 30 秒。guard 的 `updated` 是 Unix 秒，距当前不超过 180 秒；月份正确、覆盖两项代理及 `hy2-subscription`、未 blocked、累计小于 limit 才可用。文件缺失/过期是未知，不是零用量。
 - 443/udp 属于 hysteria，47370/tcp 属于 sing-box；18081/18082/18083 只能在 `127.0.0.1`，管理 socket 权限为 0600。TLS 备用未部署，443/8443 **TCP** 不监听不是本次迁移故障。
 - owner 的 `used_bytes` 包含 `conservative_adjustment`；本次首月一次补记 34 GiB，已记录 1 条历史缺口。缺口不会因健康恢复消失；新出现的缺口才需结合原因调查。HY2 统计为双向业务量加补账，guard 是整机发送量，两者不应强行相等。
 - `ban_pending/ban_failed/ban_issued_waiting` 分别是待处理、重试失败、已下发待确认。`/kick` 下发不是所有空闲会话已经断开的证明；查看后续采样，不通过全服重启“清状态”。
@@ -939,10 +946,142 @@ sudo hy2-recover execute /root/hy2-recovery-01 --accept-reviewed-charges
 
 ## 客户端配置
 
+### HY2 节点订阅 URL
+
+**2026-12-21 已上线，两个账户的默认公网 URL 均通过 HTTPS 验收。** 独立服务监听 IPv4 TCP/18443，
+规则 `allow-hy2-subscription-18443` 允许 `0.0.0.0/0` 到标签 `hy2-subscription-18443`；不要给其他实例复用该标签。
+只读排查先看 `systemctl is-active hy2-subscription`、端口、guard 三项覆盖与账户状态；不要输出配置或私密 URL。
+不使用付费托管、订阅面板、外部转换服务、cron 或云 API 轮询。
+
+#### 格式与余额口径
+
+每个账户通过独立随机令牌访问自己的 HY2 节点，示例占位 URL：
+
+| 路径 | 内容与适用方式 |
+| --- | --- |
+| `https://rr.example.com:18443/sub/SUBSCRIPTION_TOKEN` | Base64 编码的节点 URI 列表；用于支持通用节点订阅的客户端 |
+| 同一 URL 加 `/uri` | 明文节点 URI 列表；用于明确支持这种订阅的客户端 |
+| 同一 URL 加 `/clash` | JSON（也是合法 YAML）的 Mihomo `proxy-provider` 节点集，只有 `proxies` |
+| 同一 URL 加 `/sing-box` | sing-box 出站 JSON，只有 `outbounds`，无入站或分流规则 |
+
+这些是**节点订阅**，不是完整客户端配置；不要直接替换现有完整配置或改为全局代理。
+HY2 要求支持它的 Mihomo/Clash.Meta；原版 Clash 不适用。sing-box 内核没有统一的订阅管理界面，
+默认优先交付通用节点列表 URL，不为每个客户端定制入口；通用链接、出站 JSON 及流量信息的
+导入/显示由客户端应用决定，只有实际出现兼容问题时再核对具体应用。
+当前只验证本地数据/格式及回环 HTTPS，不代表真实客户端导入、流量卡片或公网可访问。
+不添加假“剩余流量节点”，避免自动选中不可用节点或破坏分流引用。
+
+成功响应携带 `Subscription-Userinfo`：`upload=tx`、`download=rx+conservative_adjustment`、
+`total=当前有效月额度`，均为整数字节。因此上传＋下载等于实际**扣额已用**，包含补账；
+下载字段不能解释为纯实际下载。`X-HY2-Conservative-Adjustment` 单列补账，标题也标明含补账。
+临时加量读取当前有效额度，不写死 owner 120 GiB。没有账户到期日，不把月重置时间或证书到期
+伪装成 `expire`。月口径仍是 America/Los_Angeles；Reality 不计入个人 HY2 用量。
+
+来源是现有 `127.0.0.1:18082/api/status`，使用页面专用 Basic Auth；服务只执行该固定路径的 GET，
+不访问数据库、统计清零接口或 root 管理 socket。有效令牌只得到自己的节点与用量响应头，
+不返回原始全账户状态。用户暂停/超额仍可查看自身额度，不能因此绕过代理认证；撤销或改名后
+原映射返回失败，不转给另一账户（账本永久保留历史名字）。
+
+来源最多缓存 5 秒，并在每次响应时重新检查采样新鲜度、月界及数据一致性；缓存过期后的
+读取失败会清除旧快照，不回退旧余额。账本/采集/证书/共享保护异常返回失败，不伪报满额或零用量。
+客户端可能自行保留上次成功信息，所以“更新失败后的旧卡片”不能当作当前余额。
+响应建议客户端每 12 小时刷新，但客户端可忽略；需要新余额时手动刷新，不是实时推送。
+
+#### 本地构建与检查
+
+只在本地构建，不在 e2-micro 编译；依赖缺失时停止，不自动下载：
+
+```bash
+cd hy2-account
+GOPROXY=off GOTOOLCHAIN=local go build -mod=readonly -o hy2-subscription ./cmd/hy2-subscription
+GOPROXY=off GOTOOLCHAIN=local go vet -mod=readonly ./...
+GOPROXY=off GOTOOLCHAIN=local go test -mod=readonly ./...
+GOPROXY=off GOTOOLCHAIN=local go test -mod=readonly -race ./internal/subscription ./cmd/hy2-subscription
+```
+
+本地测试仅使用回环服务、临时私密文件/证书；没有下载或启动真实代理核心。不要为这项功能替换
+现网 CLI/accountd；新二进制与原账户程序相互独立。正式客户端导入须保留原分流和 UDP 接管配置。
+
+#### 授权后的私密准备与交付
+
+下面是将来在 **VM 私密管理会话** 中执行的准备命令，不是本轮已执行记录。
+先核对当前账单/共享额度、管理路径、选定域名与 TCP 端口、非 root 运行权限、来源范围和失败退路。
+`18443/tcp` 只是候选，需现场核实，不能抢占 Reality 或预留的 VLESS TLS 端口。
+账户配置兼容安装器的 `0640`；secrets 和账户导出仍要求私密（`0600`），不要改线上权限。
+缺少已导出的 owner JSON 时，经授权使用现有 `hy2-admin user export owner`，不创建、旋转或重建账户。
+独立发布包改用 `--output-dir` 指定本轮新私密目录导出两个账户，不覆盖旧文件。
+
+```bash
+/path/to/hy2-subscription prepare \
+  --account-config /etc/hy2-account/config.json \
+  --credentials-dir /root/hy2-credentials \
+  --name owner \
+  --public-origin https://rr.example.com:18443 \
+  --output-dir /root/hy2-subscription-private-YYYYMMDD-HHMMSS
+# 默认 listen=127.0.0.1:18443；prepare 只读源文件并生成新私密文件，不启动监听。
+/path/to/hy2-subscription check \
+  --config /root/hy2-subscription-private-YYYYMMDD-HHMMSS/config.json
+```
+
+`prepare` 拒绝复用目录，随机生成订阅令牌，配置只保存令牌的 SHA-256 摘要；输出仅有文件路径。
+`config.json` 含节点密码和页面凭据，**只给服务端**，绝不能发给朋友。
+`owner.txt` 含本人的私密订阅 URL，仅私下导入客户端；不要贴聊天、Issue、命令参数或截图。
+多人时显式重复 `--name`，只交付各自 `.txt`；不自动扩大账户池，也不把 Reality 备用分享给朋友。
+检查为离线 TLS 密钥配对、SAN-only 域名、生效时间及剩余有效期 >24 小时；没有网络请求或服务动作。
+
+正式发布还必须单独批准：将配置置于专用服务用户可读、不可写的位置（最多 `0640`），仅授予
+既有证书读取权限，不放宽 `/root` 或账本权限，不给 root 管理 socket；进程不得以 root 公开运行。
+现网已安装 `hy2-account/systemd/hy2-subscription.service` 对应单元。它使用专用非 root 用户、
+只读文件系统、核心配置/统计密钥/账本/管理 socket 隔离、64 MiB 内存及20% CPU 上限，`Restart=no`。
+仍没有自动安装器或自动云端发布。`serve --config ...` 默认只允许回环绑定；配置非回环监听还必须
+显式传 `--allow-public-listen`，程序会拒绝 root 公网运行；这也**不会**自动开放 GCP 防火墙。
+订阅服务失败不能成为重启或停止 accountd/HY2/Reality 的理由，不能加入会影响它们的依赖链。
+
+资源控制：最多 8 个连接、4 个订阅请求并发，全局每分钟最多处理 30 个请求（含无效令牌），
+其余返回限频失败；上游固定回环请求 2 秒超时、失败缓存 5 秒，无自动重试；状态输入上限 1 MiB、
+节点正文上限 8 KiB，HTTP 读取/写入也有超时，禁止环境代理和重定向，无访问日志。
+公网运行还必须提供 `guard_status_file`：启动前只读核验策略中的警戒与停线阈值、状态新鲜度及三项服务覆盖，
+运行时每5秒读取该文件；异常、过期、达到停止线或丢失覆盖时仅退出订阅进程，不执行 systemctl、
+不改账本，不停止任何其他服务。跨洛杉矶账月保留现有180秒旧状态宽限规则，不猜新月余量。
+**这些不是财务封顶或抗 DDoS 保证**：TLS 握手和拒绝响应仍产生出站。现网 guard 已覆盖
+`sing-box hysteria-server hy2-subscription`，保留原阈值、累计、锁及两个 timer；不重跑双服务示例或恢复计数。
+
+#### 换密、撤销和回退
+
+账户配额/临时加量无需更新订阅配置，下一次成功刷新读取最新账本。节点密码或地址变化后，
+仅有客户端刷新不够：先确认现有私密导出已更新，再生成**保留订阅 URL**的新候选配置：
+
+```bash
+/path/to/hy2-subscription refresh \
+  --config /etc/hy2-subscription/config.json \
+  --credentials-dir /root/hy2-credentials \
+  --output-dir /root/hy2-subscription-refresh-YYYYMMDD-HHMMSS
+```
+
+此命令不覆盖原配置、不重新生成令牌、不执行账户修改或服务动作；导出缺失/不安全就失败，
+不悄悄沿用旧节点。核验并经授权发布候选后，仅重新启动独立订阅进程，不能重启 accountd 或代理。
+账户改名需显式核对并更新映射，不猜历史名字。仅撤销订阅时，移除对应订阅配置并单独重载该进程；
+要更换泄露的订阅令牌，可重新准备已明确批准账户集合的配置并私密重交付，注意未包含者会失去
+订阅服务，但不会改变其代理账户/配额。撤销 HY2 账户仍走原账户命令，不把删订阅等同于封禁。
+
+回退只停止新增订阅进程，并按批准范围撤销本次新建的防火墙规则/标签、恢复本次追加的服务覆盖；
+原单节点链接继续可用。只撤销身份与写前回执确认属于本次的资源，不盲目覆盖并发修改。
+CLI/API 超时或错误不能当作写失败；先核对操作/资源状态，不重试原写入，结果仍不明时报告待对账。
+不执行 arm、恢复、补账、迁移、重装或整体重启，不复用任何历史维护 attempt。
+
+2026-12-21 前三次窗口均未发布：首轮管理代理类型适配错误；第二轮只读预检通过，但发布包准备超过
+窗口，4次只读管理 API、1次只读 SSH、0次云端写入。安全模板、独立 guard 退出控制和一次执行的
+发布/回退/验收包已本地准备；第三轮在远端操作前发现公网验收会直连，已暂停。新候选通过现有
+SDK 的 HTTP CONNECT 隧道进行公网验收（代理建立连接后仍校验目标域名证书），不支持的代理设置、
+隧道或证书失败时停止，不回退直连。第四轮 VM 命令失败，已确认新增服务未运行，原文件摘要与 PID 不变；
+第五轮核对前次残留后，安装器权限兼容修复版已部署，公网验证和收尾通过。禁止重放发布包或重新生成交付令牌。
+证据与未完成项见 `STAGE-A-ACCEPTANCE.md` §30。
+
 ### 查看分享链接和订阅内容
 
-本项目没有部署订阅面板，也不建议为了订阅链接额外暴露一个 HTTP 服务。实际维护时使用
+公网订阅仅供 HY2，没有部署订阅面板。VLESS 备用节点仍使用
 `export-vless-links.sh` 在 VM 本机只读解析 sing-box 配置，打印可导入客户端的分享链接。
+上述 HY2 可选工具不收集或转发 Reality/TLS 备用凭据。
 
 Reality 节点需要客户端 public key。服务端配置里通常只有 private key，所以需要从初次部署输出或
 原客户端配置中取回 `Reality public key`：
